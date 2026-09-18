@@ -2,6 +2,8 @@ package main
 
 import (
 	"embed"
+	"os"
+	"path/filepath"
 
 	"log"
 	"time"
@@ -28,6 +30,19 @@ func init() {
 // and starts a goroutine that emits a time-based event every second. It subsequently runs the application and
 // logs any error that might occur.
 func main() {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatal(err)
+		os.Exit(-1)
+	}
+
+	dbfile := filepath.Join(homeDir, ".duckcat.db")
+	db, err := InitDB(dbfile)
+	if err != nil {
+		log.Fatal(err)
+		os.Exit(-1)
+	}
+	defer db.Close()
 
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
@@ -38,7 +53,7 @@ func main() {
 		Name:        "datacat",
 		Description: "A demo of using raw HTML & CSS",
 		Services: []application.Service{
-			application.NewService(&GreetService{}),
+			application.NewService(NewQueryService(db)),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -59,9 +74,8 @@ func main() {
 		Width:  1000,
 		Height: 618,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 50,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
+			Backdrop: application.MacBackdropTranslucent,
+			TitleBar: application.MacTitleBarDefault,
 		},
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
@@ -78,7 +92,7 @@ func main() {
 	}()
 
 	// Run the application. This blocks until the application has been exited.
-	err := app.Run()
+	err = app.Run()
 
 	// If an error occurred while running the application, log it and exit.
 	if err != nil {

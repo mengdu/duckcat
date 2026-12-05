@@ -1,15 +1,15 @@
 {
 	"fixed": {
-		"file_version": "0.0.1"
+		"file_version": "0.1.0"
 	},
 	"info": {
 		"0000": {
-			"ProductVersion": "0.0.1",
-			"CompanyName": "My Company",
+			"ProductVersion": "0.1.0",
+			"CompanyName": "Lanyue",
 			"FileDescription": "A program that does X",
-			"LegalCopyright": "(c) 2026, Make by lanyueos@qq.com",
-			"ProductName": "Datacat",
-			"Comments": "Some Product Comments"
+			"LegalCopyright": "(c) 2026, Make by https://github.com/mengdu/duckcat",
+			"ProductName": "Duckcat",
+			"Comments": "Duckdb desktop app"
 		}
 	}
 }

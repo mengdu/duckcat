@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
-Name=Datacat
+Name=Duckcat
 Comment=A program that does X
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/datacat %u
+Exec=/usr/local/bin/Duckcat %u
 Terminal=false
 Type=Application
-Icon=datacat
+Icon=Duckcat
 Categories=Utility;
-StartupWMClass=datacat
+StartupWMClass=Duckcat
 
  

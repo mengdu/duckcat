@@ -1,34 +1,116 @@
+@import "@radix-ui/themes/styles.css";
+@import "@lanyue/react-object-viewer/dist/index.css";
 @import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --text: #232935;
   --text-h: #08060d;
-  --bg: #fff;
+  --content-bg: #fff;
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
-  --border-color: #E5E5E5;
+  --border-color: #E2E8F0;
+  --border-width: 0.5px;
 
-  font: 14px/145% var(--sans);
+  --app-header-bg: #F8FAFB;
+  /* --sider-bar-bg: rgb(248 250 251 / 72%); */
+  --sider-bar-bg: color-mix(in srgb, rgb(255, 255, 255) 10%, transparent);
+  --sider-bar-border: color-mix(in srgb, #1f1f1f 10%, transparent);
+  --query-bottom-bar-bg: rgb(248 249 249 / 68%);
+  --active-bg: rgb(59 130 246 / 13%);
+  --hover-bg: #E5E7EB;
+
+  --sider-bar-hover-bg: rgb(71 85 105 / 9%);
+  --sider-bar-section-text-color: #7A8595;
+  --sider-bar-icon-color: #667085;
+  --sider-bar-icon-hover-color: #344054;
+  --sider-bar-control-hover-bg: rgb(71 85 105 / 10%);
+  --sider-bar-muted-text-color: #8A94A3;
+
+  --data-grid-border-color: #F3F4F6;
+  --data-grid-selection-bg: rgba(26, 66, 232, 0.2);
+  --data-grid-selection-border: #1A42E8;
+  --data-grid-selection-anchor-border: #1A42E8;
+  --data-grid-cell-bg: #fff;
+  --data-grid-cell-full-selected-bg: #1A42E8;
+  --data-grid-header-cell-bg: #f6f9fc;
+  --data-grid-cell-nth6n3-bg: #F5FAFF;
+  --data-grid-cell-nth6n6-bg: #F8F9F9;
+
+  --sider-bar-delete-btn-text-color: #8A94A3;
+  --sider-bar-delete-btn-text-hover-color: #C2414C;
+  --sider-bar-delete-btn-hover-bg-color: rgb(220 38 38 / 10%);
+
+  font: 13px/145% var(--sans);
   letter-spacing: 0.18px;
   color-scheme: light dark;
   color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overscroll-behavior-x: contain; /* 阻止页面退回 */
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+:root.dark {
+  --content-bg: #20232B;
+  --border-color: #3A3E43;
+
+  --app-header-bg: #21252B;
+  /* --sider-bar-bg: rgb(33 37 43 / 72%); */
+  --sider-bar-bg: color-mix(in srgb, rgb(1, 4, 15) 75%, transparent);
+  --sider-bar-border: color-mix(in srgb, #fdfbfb 10%, transparent);
+  --query-bottom-bar-bg: rgb(33 37 43 / 68%);
+  --hover-bg: #2D323B;
+  --active-bg: rgb(96 165 250 / 16%);
+
+  --sider-bar-hover-bg: rgb(255 255 255 / 7%);
+  --sider-bar-section-text-color: #8490A1;
+  --sider-bar-icon-color: #98A3B3;
+  --sider-bar-icon-hover-color: #E2E8F0;
+  --sider-bar-control-hover-bg: rgb(255 255 255 / 9%);
+  --sider-bar-muted-text-color: #7F8A99;
+
+  --data-grid-border-color: #363a44;
+  --data-grid-selection-bg: rgba(26, 66, 232, 0.1);
+  --data-grid-selection-border: #1937ad;
+  --data-grid-selection-anchor-border: #1A42E8;
+  --data-grid-cell-bg: #20232b;
+  --data-grid-cell-full-selected-bg: #1A42E8;
+  --data-grid-header-cell-bg: #292d36;
+  --data-grid-cell-nth6n3-bg: #242832;
+  --data-grid-cell-nth6n6-bg: #22262f;
+
+  --sider-bar-delete-btn-text-color: #8F9AAA;
+  --sider-bar-delete-btn-text-hover-color: #FB7185;
+  --sider-bar-delete-btn-hover-bg-color: rgb(244 63 94 / 13%);
+
+  --tree-line-color: var(--border-color);
+
+  .type-property {
+    color: #7b767c;
+  }
+}
+
+html,
+body,
+#root {
+  background: transparent;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
 }
 
 .select {
   font-family: inherit;
   font-size: 13px;
-  height: 26px;
-  padding: 3px 28px 3px 12px;
-  border-radius: 6px;
+  padding-right: 28px;
+  border-radius: 4px;
   border: 1px solid #e5e7eb;
   background-color: #f9fafb;
   color: #374151;
@@ -45,4 +127,17 @@
 
 .data-grid-cell.nth6n-6 {
   background-color: var(--data-grid-cell-nth6n6-bg, #F5FAFF);
+}
+
+.json-view {
+  [role=tree] [role=treeitem] {
+    background-color: transparent !important;
+  }
+  [role=tree] [role=treeitem] span span {
+    color: #353948;
+  }
+}
+
+.object-viewer {
+  font-size: inherit;
 }

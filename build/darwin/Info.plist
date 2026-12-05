@@ -3,28 +3,28 @@
 <plist version="1.0">
 	<dict>
 		<key>CFBundleExecutable</key>
-		<string>datacat</string>
+		<string>Duckcat</string>
 		<key>CFBundleGetInfoString</key>
-		<string>Some Product Comments</string>
+		<string>Duckdb desktop app</string>
 		<key>CFBundleIconFile</key>
 		<string>icons</string>
 		<key>CFBundleIconName</key>
 		<string>appicon</string>
 		<key>CFBundleIdentifier</key>
-		<string>com.mycompany.myproduct</string>
+		<string>com.lanyue.duckcat</string>
 		<key>CFBundleName</key>
-		<string>Datacat</string>
+		<string>Duckcat</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
-		<string>0.0.1</string>
+		<string>0.1.0</string>
 		<key>CFBundleVersion</key>
-		<string>0.0.1</string>
+		<string>0.1.0</string>
 		<key>LSMinimumSystemVersion</key>
 		<string>12.0.0</string>
 		<key>NSHighResolutionCapable</key>
 		<string>true</string>
 		<key>NSHumanReadableCopyright</key>
-		<string>(c) 2026, Make by lanyueos@qq.com</string>
+		<string>(c) 2026, Make by https://github.com/mengdu/duckcat</string>
 	</dict>
 </plist>

@@ -1,59 +1,103 @@
-# Welcome to Your New Wails3 Project!
+<p align="center">
+  <img src="build/appicon.png" width="128" alt="Duckcat application icon" />
+</p>
 
-Congratulations on generating your Wails3 application! This README will guide you through the next steps to get your project up and running.
+<h1 align="center">Duckcat</h1>
 
-## Getting Started
+<p align="center">
+  A lightweight, cross-platform desktop SQL client powered by
+  <a href="https://duckdb.org/">DuckDB</a>.
+</p>
 
-1. Navigate to your project directory in the terminal.
+Duckcat provides a focused workspace for exploring data, writing SQL, and
+inspecting query results. It works with local DuckDB databases and can attach
+external DuckDB, MySQL, and PostgreSQL databases through DuckDB extensions.
 
-2. To run your application in development mode, use the following command:
+## Features
 
-   ```
-   wails3 dev
-   ```
+- Write SQL in a Monaco-based editor with catalog-aware autocomplete
+- Browse databases, schemas, tables, views, and columns
+- Attach DuckDB, MySQL, and PostgreSQL databases, including read-only and
+  manual connections
+- Save reusable query panels with their database and schema context
+- Inspect results in a virtualized data grid or expandable JSON view
+- Copy selected cells or complete results, and export results as CSV
+- Follow the system appearance or choose a light or dark theme
+- Run on macOS, Windows, and Linux
 
-   This will start your application and enable hot-reloading for both frontend and backend changes.
+## Screenshots
 
-3. To build your application for production, use:
+![Duckcat data grid in light and dark themes](preview.png)
 
-   ```
-   wails3 build
-   ```
+![Duckcat JSON result viewer in light and dark themes](preview2.png)
 
-   This will create a production-ready executable in the `build` directory.
+## Development
 
-## Exploring Wails3 Features
+### Prerequisites
 
-Now that you have your project set up, it's time to explore the features that Wails3 offers:
+- [Go 1.25](https://go.dev/dl/) or later
+- [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/)
+- [Wails v3 CLI](https://v3.wails.io/getting-started/installation/)
 
-1. **Check out the examples**: The best way to learn is by example. Visit the `examples` directory in the `v3/examples` directory to see various sample applications.
+Install the frontend dependencies, then start Duckcat in development mode:
 
-2. **Run an example**: To run any of the examples, navigate to the example's directory and use:
+```bash
+pnpm --dir frontend install
+wails3 dev
+```
 
-   ```
-   go run .
-   ```
+Wails starts the Vite development server, rebuilds the Go application when
+backend files change, and opens the desktop window.
 
-   Note: Some examples may be under development during the alpha phase.
+### Build
 
-3. **Explore the documentation**: Visit the [Wails3 documentation](https://v3.wails.io/) for in-depth guides and API references.
+Build a production binary for the current platform:
 
-4. **Join the community**: Have questions or want to share your progress? Join the [Wails Discord](https://discord.gg/JDdSxwjhGf) or visit the [Wails discussions on GitHub](https://github.com/wailsapp/wails/discussions).
+```bash
+wails3 build
+```
 
-## Project Structure
+Build artifacts are written to `bin/`. To create a platform-native package,
+run:
 
-Take a moment to familiarize yourself with your project structure:
+```bash
+wails3 package
+```
 
-- `frontend/`: Contains your frontend code (HTML, CSS, JavaScript/TypeScript)
-- `main.go`: The entry point of your Go backend
-- `app.go`: Define your application structure and methods here
-- `wails.json`: Configuration file for your Wails project
+Packaging may require additional platform-specific tools.
 
-## Next Steps
+## Application Data
 
-1. Modify the frontend in the `frontend/` directory to create your desired UI.
-2. Add backend functionality in `main.go`.
-3. Use `wails3 dev` to see your changes in real-time.
-4. When ready, build your application with `wails3 build`.
+Duckcat keeps its local data under `~/.duckcat/`:
 
-Happy coding with Wails3! If you encounter any issues or have questions, don't hesitate to consult the documentation or reach out to the Wails community.
+| Path | Contents |
+| --- | --- |
+| `duckcat.db` | The application's local DuckDB database |
+| `config.yml` | Saved database attachments and startup extension settings |
+| `panels/*.sql` | Saved query panels and their metadata |
+| `run.log` | Structured application and query logs |
+
+To inspect recent query history from Duckcat itself:
+
+```sql
+select *
+from read_json(
+  '~/.duckcat/*.log',
+  format = 'newline_delimited',
+  ignore_errors = true
+)
+where msg = 'querylog'
+order by ts desc
+limit 1000;
+```
+
+## Tech Stack
+
+- [Go](https://go.dev/) and [DuckDB](https://duckdb.org/)
+- [Wails v3](https://v3.wails.io/)
+- [React](https://react.dev/) and [TypeScript](https://www.typescriptlang.org/)
+- [Vite](https://vite.dev/) and [Tailwind CSS](https://tailwindcss.com/)
+
+## License
+
+Duckcat is available under the [MIT License](LICENSE).

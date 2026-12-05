@@ -1,3 +1,5 @@
+import type { Layout } from 'react-resizable-panels'
+
 const style = getComputedStyle(document.body)
 const canvas = document.createElement('canvas')
 const ctx = canvas.getContext('2d')
@@ -15,7 +17,7 @@ export function getTextWidth(text: string, defaultWidth = 80) {
   return ctx!.measureText(text).width || defaultWidth
 }
 
-function escapeCsvValue(value: string | number | null | undefined) {
+export function escapeCsvValue(value: string | number | null | undefined) {
   const text = String(value ?? '')
 
   if (!/[",\n\r]/.test(text)) return text
@@ -36,4 +38,30 @@ export function downloadCsv(filename: string, rows: Array<Array<string | number 
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+const LAYOUT_KEY = 'editor.layout'
+const DEFAULT_LAYOUT: Layout = {
+  side: 30,
+  main: 60,
+  // chat: 30
+}
+
+export const loadLayout = (keys: string[]) => {
+  return keys.map(e => {
+    const saved = localStorage.getItem(`${LAYOUT_KEY}:${e}`)
+    return {
+      key: e,
+      value: saved === null ? DEFAULT_LAYOUT[e] : Number(saved)
+    }
+  }).reduce<Layout>((p, e) => {
+    p[e.key] = e.value
+    return p
+  }, {})
+}
+
+export const onLayoutChanged = (layout: Layout) => {
+  for (const k in layout) {
+    localStorage.setItem(`${LAYOUT_KEY}:${k}`, String(layout[k]))
+  }
 }

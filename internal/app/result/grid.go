@@ -1,0 +1,286 @@
+package result
+
+import (
+	"duckcat/internal/components/datagrid"
+	"duckcat/internal/components/duckdbtypesicon"
+	"duckcat/internal/db"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func buildGridColumns(res *db.QueryResult) []datagrid.ColumnDef {
+	if res == nil || len(res.Fields) == 0 {
+		return nil
+	}
+
+	cols := make([]datagrid.ColumnDef, len(res.Fields))
+	sampleN := min(40, len(res.Data))
+
+	for i, field := range res.Fields {
+		rule := parseColumnRender(field.Name)
+		// Match QueryResultDataGridView.tsx column width calculation:
+		// max(nameWidth + 13 + 15 + 25, 80) plus light sampling of row values.
+		maxChars := len(rule.Name)
+		headerW := float32(maxChars)*7.2 + 53
+		sampleChars := 0
+		samplePixels := float32(0)
+		for r := range sampleN {
+			if i < len(res.Data[r]) {
+				text := db.FormatDisplayCell(res.Data[r][i], field.Type)
+				n := len(text)
+				if rule.Kind == renderFont {
+					width, _ := ui.ShapeText(text, ui.Font{Family: rule.Font, Size: 12}, 0).Size()
+					samplePixels = max(samplePixels, width)
+				}
+				if n > sampleChars {
+					sampleChars = n
+				}
+			}
+		}
+		sampleW := max(float32(sampleChars)*6.8, samplePixels) + 20
+		w := min(max(max(headerW, sampleW), 80), 260)
+		if rule.Kind == renderImage {
+			w = max(min(headerW, 260), rule.Width+16)
+		}
+		if rule.Kind == renderProgress || rule.Kind == renderBGProgress {
+			w = max(w, 140)
+		}
+		if rule.Kind == renderNumeric {
+			w = max(w, 140)
+		}
+		if rule.Kind == renderRelativeTime {
+			w = max(w, 150)
+		}
+		if rule.Kind == renderColor {
+			w = max(w, 100)
+		}
+
+		align := ui.Start
+		if (db.IsNumericType(field.Type) && (rule.Kind == "" || rule.Kind == renderFont || rule.Kind == renderBG)) || rule.Kind == renderNumeric || rule.Kind == renderBGProgress {
+			align = ui.End
+		}
+		cols[i] = datagrid.ColumnDef{
+			Name:         rule.Name,
+			Type:         field.Type,
+			DefaultWidth: w,
+			Icon:         duckdbtypesicon.ForType(field.Type),
+			Align:        align,
+		}
+	}
+	return cols
+}
+
+func toggleGridSort(tab *State, col int) {
+	if tab.Sort.Col != col || tab.Sort.Dir == datagrid.SortNone {
+		tab.Sort = datagrid.SortState{Col: col, Dir: datagrid.SortDesc}
+		return
+	}
+	if tab.Sort.Dir == datagrid.SortDesc {
+		tab.Sort = datagrid.SortState{Col: col, Dir: datagrid.SortAsc}
+		return
+	}
+	tab.Sort = datagrid.SortState{}
+}
+
+func (tab *State) ensureResultRows() {
+	res := tab.QueryResult
+	if res == nil {
+		tab.Rows = nil
+		return
+	}
+	if tab.appliedResultSeq == tab.Sequence &&
+		tab.appliedSort == tab.Sort {
+		return
+	}
+
+	tab.appliedResultSeq = tab.Sequence
+	tab.appliedSort = tab.Sort
+
+	rows := make([]int, len(res.Data))
+	for i := range rows {
+		rows[i] = i
+	}
+
+	if tab.Sort.Dir != datagrid.SortNone && tab.Sort.Col >= 0 && tab.Sort.Col < len(res.Fields) {
+		colIdx := tab.Sort.Col
+		fieldType := res.Fields[colIdx].Type
+		desc := tab.Sort.Dir == datagrid.SortDesc
+		slices.SortStableFunc(rows, func(aIdx, bIdx int) int {
+			var va, vb any
+			if colIdx < len(res.Data[aIdx]) {
+				va = res.Data[aIdx][colIdx]
+			}
+			if colIdx < len(res.Data[bIdx]) {
+				vb = res.Data[bIdx][colIdx]
+			}
+			return db.CompareValues(va, vb, fieldType, desc)
+		})
+	}
+
+	tab.Rows = rows
+}
+
+const GridHeaderHeight float32 = 25
+
+func (a *Module) resultGridView(c *ui.Context, tab *Document) {
+	tab.ensureResultRows()
+	a.syncProgressMax(tab)
+	res := tab.QueryResult
+	if res == nil || len(tab.Columns) == 0 {
+		return
+	}
+
+	t := c.Theme()
+	services := c.Services()
+	gridPal := a.CurrentPalette().GridPalette()
+
+	datagrid.View(c, &tab.Grid, datagrid.Config{
+		RowCount:         len(tab.Rows),
+		Columns:          tab.Columns,
+		BorderWidth:      a.BorderWidth(),
+		HeaderHeight:     GridHeaderHeight,
+		DefaultRowHeight: tab.renderedRowHeight(),
+		ColumnResize:     true,
+		RowResize:        true,
+		Sort:             tab.Sort,
+		Palette:          &gridPal,
+		MatchAt:          tab.resultMatchAt,
+		CellBackground:   func(row, col int) (ui.Color, bool) { return tab.columnBackground(row, col, t.Dark) },
+		RenderCell: func(c *ui.Context, row, col int) {
+			origRow := tab.Rows[row]
+			field := res.Fields[col]
+			var val any
+			if origRow < len(res.Data) && col < len(res.Data[origRow]) {
+				val = res.Data[origRow][col]
+			}
+			if a.renderTypedCell(c, tab, row, col, val) {
+				return
+			}
+			text := db.FormatDisplayCell(val, field.Type)
+			txt := ui.Text(c, text).FontSize(12).SingleLine()
+			if col < len(tab.renderers) && tab.renderers[col].Kind == renderFont {
+				txt.Font(tab.renderers[col].Font)
+			}
+
+			base := db.BaseType(field.Type)
+			switch v := val.(type) {
+			case nil:
+				txt.TextColor(t.TextMuted)
+			case bool:
+				if v {
+					txt.FontWeight(500).TextColor(t.Text)
+				} else {
+					txt.TextColor(t.Text.Alpha(0.7))
+				}
+			case []byte:
+				if base != "UUID" && base != "GUID" {
+					txt.TextColor(t.TextMuted)
+				}
+			}
+			if col < len(tab.renderers) {
+				rule := tab.renderers[col]
+				if rule.Kind == renderBG && rule.HasColor && rule.Color.A > 0 {
+					txt.TextColor(backgroundTextColor(rule.Color.Over(gridPal.CellBg)))
+				}
+			}
+		},
+		OnSort: func(col int) {
+			toggleGridSort(tab.State, col)
+		},
+		OnCellClick: func(row, col int) { a.activateTypedCell(c, tab, row, col) },
+		OnCellDoubleClick: func(row, col int) {
+			if row < 0 || row >= len(tab.Rows) || col < 0 || col >= len(res.Fields) {
+				return
+			}
+			origRow := tab.Rows[row]
+			var val any
+			if origRow < len(res.Data) && col < len(res.Data[origRow]) {
+				val = res.Data[origRow][col]
+			}
+			a.OpenInspector(tab.ID, row, col, origRow, res.Fields[col], val)
+		},
+		OnCopy: func() {
+			a.copyGridSelectionTSV(c, tab)
+		},
+		OnFind: func() {
+			a.OpenFind(tab, "")
+		},
+		OnEscape: func() bool {
+			if tab.Find.Open {
+				a.CloseFind(c, tab)
+				return true
+			}
+			if a.Inspector.Open && a.Inspector.tabID == tab.ID {
+				a.Inspector.Open = false
+				return true
+			}
+			return false
+		},
+		OnHeaderMenu: func(m *ui.Menu, col int) {
+			if col < 0 || col >= len(res.Fields) {
+				return
+			}
+			field := res.Fields[col]
+			if m.Item("Sort Descending").Chosen() {
+				tab.Sort = datagrid.SortState{Col: col, Dir: datagrid.SortDesc}
+			}
+			if m.Item("Sort Ascending").Chosen() {
+				tab.Sort = datagrid.SortState{Col: col, Dir: datagrid.SortAsc}
+			}
+			if m.Item("Clear Sort").Disabled(tab.Sort.Dir == datagrid.SortNone).Chosen() {
+				tab.Sort = datagrid.SortState{}
+			}
+			m.Separator()
+			if m.Item("Copy Column Name").Chosen() {
+				services.WriteClipboard(field.Name)
+				c.Toast("Column name copied")
+			}
+			if m.Item("Reset Column Widths").Chosen() {
+				tab.Grid.ResetWidths(tab.Columns)
+			}
+		},
+		OnCellMenu: func(m *ui.Menu, row, col int) {
+			if row < 0 || row >= len(tab.Rows) || col < 0 || col >= len(res.Fields) {
+				return
+			}
+			origRow := tab.Rows[row]
+			field := res.Fields[col]
+			var val any
+			if origRow < len(res.Data) && col < len(res.Data[origRow]) {
+				val = res.Data[origRow][col]
+			}
+			if m.Item("Copy Value").Shortcut(ui.Cmd, ui.KeyC).Chosen() {
+				services.WriteClipboard(db.FormatExportValue(val, field.Type))
+				c.Toast("Value copied")
+			}
+			if m.Item("Copy Selection (TSV)").Chosen() {
+				a.copyGridSelectionTSV(c, tab)
+			}
+			if m.Item("Copy Selection with Headers (TSV)").Chosen() {
+				a.copyGridSelectionDelimited(c, tab, '\t')
+			}
+			if m.Item("Copy Selection (CSV)").Chosen() {
+				a.copyGridSelectionDelimited(c, tab, ',')
+			}
+			m.Separator()
+			if m.Item("Copy Row as JSON").Chosen() {
+				services.WriteClipboard(db.FormatRowJSON(res.Fields, res.Data[origRow]))
+				c.Toast("Row copied as JSON")
+			}
+			if m.Item("Copy Row as CSV").Chosen() {
+				a.copyRowsCSV(c, tab, []int{origRow})
+			}
+			if m.Item("Copy Row as SQL INSERT").Chosen() {
+				a.copyRowsSQL(c, tab, []int{origRow})
+			}
+			m.Separator()
+			if m.Item("Inspect Value…").Chosen() {
+				a.OpenInspector(tab.ID, row, col, origRow, field, val)
+			}
+			if m.Item("Find Value…").Chosen() {
+				a.OpenFind(tab, db.FormatDisplayCell(val, field.Type))
+			}
+		},
+	})
+}

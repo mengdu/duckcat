@@ -1,0 +1,5 @@
+dist/
+.mygo/
+tmp/
+mygo_windows_*.syso
+.DS_Store

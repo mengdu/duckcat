@@ -1,0 +1,255 @@
+package result
+
+import (
+	"duckcat/internal/app/host"
+	"duckcat/internal/components/badge"
+	"duckcat/internal/components/lucide"
+	"duckcat/internal/db"
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *Module) View(c *ui.Context, tab *Document) {
+	tab.ensureResultRows()
+	hasTable := tab.QueryResult != nil && len(tab.QueryResult.Fields) > 0 && tab.QueryError == ""
+	if hasTable && tab.Find.Open {
+		a.syncResultFind(tab)
+	}
+	ui.Column(c).Fill().MinWidth(0).MinHeight(0).Children(func() {
+		if hasTable {
+			c.OnShortcut(ui.Cmd, ui.KeyF, func() { a.OpenFind(tab, "") })
+			c.OnShortcut(ui.Cmd, ui.KeyG, func() {
+				if tab.Find.Open {
+					a.stepResultFind(tab, 1)
+				}
+			})
+			c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyG, func() {
+				if tab.Find.Open {
+					a.stepResultFind(tab, -1)
+				}
+			})
+		}
+		a.resultHeaderView(c, tab)
+		ui.Box(c).Bind(&tab.bodyHandle).Grow(1).Basis(0).MinHeight(0).FillWidth().Clip().Children(func() {
+			switch {
+			case tab.QueryError != "":
+				a.resultErrorView(c, tab)
+			case tab.QueryResult == nil:
+				a.resultEmptyView(c)
+			case len(tab.QueryResult.Fields) == 0:
+				a.resultStatementOKView(c, tab)
+			case tab.ViewMode == 0:
+				ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+					ui.Box(c.Key("result-grid-pane")).Grow(1).Basis(0).MinWidth(0).FillHeight().Clip().Children(func() {
+						a.resultGridView(c, tab)
+						a.resultFindBarView(c, tab)
+					})
+					a.syncCellInspectorWithSelection(tab)
+					a.cellInspectorPanelView(c, tab)
+				})
+			default:
+				ui.Box(c.Key("result-json-pane")).Fill().Clip().Children(func() {
+					a.resultJSONView(c, tab)
+					a.resultFindBarView(c, tab)
+				})
+			}
+			if tab.Querying {
+				// Overlay the body so progress never shifts or resizes the results.
+				ui.Progress(c.Key("query-progress"), -1).Absolute().Top(0).Left(0).Right(0).Height(2).Label("Query running")
+			}
+		})
+	})
+}
+
+func (a *Module) resultHeaderView(c *ui.Context, tab *Document) {
+	t := c.Theme()
+	p := a.CurrentPalette()
+	ui.Row(c).Height(26).FillWidth().Shrink(0).Padding(0, 10).Gap(8).AlignItems(ui.Center).
+		BorderWidth(0, 0, a.BorderWidth(), 0).BorderColor(t.Border).
+		Label("Results header").Children(func() {
+		ui.Text(c, "Results").FontSize(12).FontWeight(600).SingleLine()
+
+		if tab.QueryResult != nil && tab.QueryError == "" {
+			res := tab.QueryResult
+			sec := float64(res.Used) / 1000.0
+			summary := fmt.Sprintf("%d rows, %d columns returned in %.3fs",
+				len(res.Data), len(res.Fields), sec)
+			ui.Text(c, summary).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(1)
+			if res.HasMore {
+				badge.View(c, fmt.Sprintf("Limit %d", res.MaxRowsQuery), t.Warning, t.Warning.Alpha(0.15)).
+					Tooltip(fmt.Sprintf("Result capped at %d rows. Increase Max Rows in toolbar menu.", res.MaxRowsQuery))
+			}
+		} else if tab.Querying {
+			ui.Text(c, "Executing query…").FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+		}
+
+		ui.Box(c).Grow(1).MinWidth(0)
+
+		if tab.QueryResult != nil && len(tab.QueryResult.Fields) > 0 && tab.QueryError == "" {
+			findBtn := ui.ButtonBase(c).Size(22, 20).Radius(t.Radius).Center().
+				Tooltip("Find in Results (⌘F)").Label("Find in Results").
+				OnClick(func() { a.OpenFind(tab, "") })
+			findCol := p.Muted
+			if tab.Find.Open {
+				findBtn.Background(p.Active)
+				findCol = p.Text
+			} else if findBtn.Pressed() {
+				findBtn.Background(t.SurfacePressed)
+			} else if findBtn.Hovered() {
+				findBtn.Background(t.SurfaceHover)
+			}
+			findBtn.Children(func() {
+				ui.Icon(c, lucide.IconSearch).FontSize(12.5).TextColor(findCol)
+			})
+
+			a.exportMenuButton(c, tab)
+
+			seg := ui.SegmentedBase(c, &tab.ViewMode, 2)
+			seg.Track.Height(20).Padding(1).Gap(1).Radius(4).
+				Background(p.Surface).Border(a.BorderWidth(), t.Border).
+				Label("Result view mode").Children(func() {
+				for i, label := range []string{"GRID", "JSON"} {
+					s := seg.Segment(i)
+					active := tab.ViewMode == i
+					s.FillHeight().Padding(0, 7).Radius(3).Label(label)
+					if active {
+						s.Background(p.Active)
+					} else if s.Hovered() {
+						s.Background(p.Hover)
+					}
+					s.Children(func() {
+						col := p.Muted
+						if active || s.Hovered() {
+							col = p.Text
+						}
+						ui.Text(c, label).FontSize(10.5).FontWeight(500).TextColor(col).SingleLine()
+					})
+				}
+			})
+		}
+	})
+}
+
+func (a *Module) resultErrorView(c *ui.Context, tab *Document) {
+	t := c.Theme()
+	services := c.Services()
+	ui.Scroll(c).Fill().Padding(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(12).Gap(8).Radius(t.Radius).
+			Background(t.Danger.Alpha(0.08)).Border(1, t.Danger.Alpha(0.35)).
+			Role(ui.RoleAlert).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Icon(c, lucide.IconOctagonAlert).FontSize(15).TextColor(t.Danger)
+				ui.Text(c, "Query Error").FontSize(13).FontWeight(600).TextColor(t.Danger).Grow(1)
+				ui.Button(c, "Copy Error").Height(24).Padding(0, 8).OnClick(func() {
+					services.WriteClipboard(tab.QueryError)
+					c.Toast("Error copied to clipboard")
+				})
+			})
+			ui.Text(c, tab.QueryError).FontSize(13).Selectable().FillWidth()
+		})
+	})
+}
+
+func (a *Module) resultEmptyView(c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c).Fill().Center().Gap(6).Children(func() {
+		ui.Text(c, "No results yet").FontSize(13).TextColor(t.TextMuted)
+		ui.Text(c, "Press ⌘R or click Run to execute the SQL statement at the cursor.").
+			FontSize(12).TextColor(t.TextMuted.Alpha(0.8))
+	})
+}
+
+func (a *Module) resultStatementOKView(c *ui.Context, tab *Document) {
+	t := c.Theme()
+	sec := float64(tab.QueryResult.Used) / 1000.0
+	ui.Column(c).Fill().Center().Gap(8).Children(func() {
+		ui.Icon(c, lucide.IconCircleCheck).FontSize(22).TextColor(t.Success)
+		ui.Text(c, fmt.Sprintf("Statement executed successfully in %.3fs", sec)).
+			FontSize(13).TextColor(t.Text)
+	})
+}
+
+// StatusBarView renders the workspace footer with optional trailing actions.
+func (a *Module) StatusBarView(c *ui.Context, tab *Document, actions func()) {
+	t := c.Theme()
+	p := a.CurrentPalette()
+	services := c.Services()
+
+	executedSQL := ""
+	if tab.QueryErrorSQL != "" {
+		executedSQL = tab.QueryErrorSQL
+	} else if tab.QueryResult != nil {
+		executedSQL = tab.QueryResult.SQL
+	}
+	compactSQL := strings.Join(strings.Fields(executedSQL), " ")
+
+	ui.Row(c).Height(host.BottomBarHeight).FillWidth().Shrink(0).Padding(0, 10).Gap(12).AlignItems(ui.Center).
+		Background(p.Status).
+		BorderWidth(a.BorderWidth(), 0, 0, 0).BorderColor(t.Border).
+		Label("Results status bar").Children(func() {
+		if compactSQL != "" {
+			sqlBtn := ui.ButtonBase(c).Grow(1).MinWidth(0).Justify(ui.Start).
+				Tooltip(executedSQL).Label("Executed SQL").OnClick(func() {
+				services.WriteClipboard(executedSQL)
+				c.Toast("Executed SQL copied")
+			})
+			sqlBtn.Children(func() {
+				ui.Text(c, compactSQL).FontSize(11).TextColor(p.StatusFg).SingleLine()
+			})
+		} else {
+			ui.Box(c).Grow(1).MinWidth(0)
+		}
+
+		if stats := tab.gridSelectionSummary(); stats != "" {
+			ui.Text(c, stats).FontSize(11).TextColor(p.StatusFg).SingleLine().Shrink(0)
+		}
+
+		if tab.Editor != nil {
+			pos := tab.Editor.CursorPos()
+			ui.Text(c, fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)).
+				FontSize(11).TextColor(p.StatusFg).SingleLine().Shrink(0)
+		}
+		if actions != nil {
+			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(actions)
+		}
+	})
+}
+
+func (tab *State) gridSelectionSummary() string {
+	res := tab.QueryResult
+	if res == nil || len(res.Fields) == 0 || tab.ViewMode != 0 || !tab.Grid.HasSelection {
+		return ""
+	}
+	sel := tab.Grid.Selection
+	if sel.TY < 0 || sel.BY >= len(tab.Rows) || sel.TX < 0 || sel.BX >= len(res.Fields) {
+		return ""
+	}
+	numRows := sel.BY - sel.TY + 1
+	numCols := sel.BX - sel.TX + 1
+	if numRows == 1 && numCols == 1 {
+		origRow := tab.Rows[sel.TY]
+		colIdx := sel.TX
+		return fmt.Sprintf("Row %d · %s (%s)", origRow+1, res.Fields[colIdx].Name, res.Fields[colIdx].Type)
+	}
+
+	var count int
+	var sum float64
+	for r := sel.TY; r <= sel.BY; r++ {
+		origRow := tab.Rows[r]
+		for colIdx := sel.TX; colIdx <= sel.BX; colIdx++ {
+			if origRow < len(res.Data) && colIdx < len(res.Data[origRow]) {
+				if v, ok := db.NumericValue(res.Data[origRow][colIdx]); ok {
+					sum += v
+					count++
+				}
+			}
+		}
+	}
+	base := fmt.Sprintf("%d×%d cells", numRows, numCols)
+	if count > 0 {
+		return fmt.Sprintf("%s · Sum %.4g · Avg %.4g", base, sum, sum/float64(count))
+	}
+	return base
+}

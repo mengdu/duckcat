@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  draft-release:
+    name: Prepare Draft Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check version matches tag
+        run: |
+          version="v$(jq -r .version mygo.json)"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match mygo.json version ($version)"
+            exit 1
+          fi
+      - name: Check updater signing key
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
+            echo "::error::MYGO_UPDATER_PRIVATE_KEY secret is not set"
+            exit 1
+          fi
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+
+  build:
+    needs: draft-release
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "macOS", os: macos-latest, platform: "darwin/arm64,darwin/amd64", artifact: darwin }
+          - { name: "Windows (amd64)", os: windows-latest, platform: "windows/amd64", artifact: windows-amd64 }
+          - { name: "Linux (amd64)", os: ubuntu-latest, platform: "linux/amd64", artifact: linux-amd64 }
+          - { name: "Linux (arm64)", os: ubuntu-24.04-arm, platform: "linux/arm64", artifact: linux-arm64 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Cache NSIS (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\mygo\nsis-*
+          key: nsis-${{ hashFiles('go.sum') }}
+      - name: Build
+        env:
+          CGO_ENABLED: "1"
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export MACOSX_DEPLOYMENT_TARGET="$(jq -r .macos.minimumSystemVersion mygo.json)"
+            # Explicit flags also invalidate Go's cached CGO objects for older targets.
+            export CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+            export CGO_CXXFLAGS="${CGO_CXXFLAGS:--O2 -g} -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+            export CGO_LDFLAGS="${CGO_LDFLAGS:--O2 -g} -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+          fi
+          go tool mygo build -platform "${{ matrix.platform }}"
+      - name: Verify macOS deployment target
+        if: runner.os == 'macOS'
+        run: |
+          expected="$(jq -r .macos.minimumSystemVersion mygo.json)"
+          for arch in arm64 amd64; do
+            app="dist/darwin-$arch/Duckcat.app"
+            declared="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")"
+            actual="$(xcrun vtool -show-build "$app/Contents/MacOS/Duckcat" | awk '$1 == "minos" {print $2}')"
+            if [ "$declared" != "$expected" ] || [ "$actual" != "$expected" ]; then
+              echo "::error::darwin-$arch requires macOS $actual (Info.plist: $declared), expected $expected"
+              exit 1
+            fi
+          done
+      - name: Collect release assets
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          shopt -s nullglob
+          for f in \
+            dist/*/*.dmg \
+            dist/*/*-setup-*.exe \
+            dist/*/*.deb \
+            dist/*/*.rpm \
+            dist/*/*.tar.gz \
+            dist/*/*.delta \
+            dist/*/install.sh \
+            dist/*/install.ps1 \
+            dist/*/update-*.json
+          do
+            cp "$f" "$RUNNER_TEMP/release-assets/$(basename "$f")"
+          done
+          if [ -f dist/SHA256SUMS ]; then
+            cp dist/SHA256SUMS "$RUNNER_TEMP/release-assets/SHA256SUMS.${{ matrix.artifact }}"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.artifact }}
+          path: ${{ runner.temp }}/release-assets
+          retention-days: 1
+
+  upload:
+    needs: build
+    name: Upload Release Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+      - name: Merge checksums and upload to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          shopt -s nullglob
+
+          sum_files=(SHA256SUMS.*)
+          if [ "${#sum_files[@]}" -gt 0 ]; then
+            LC_ALL=C sort -u -k2 "${sum_files[@]}" > SHA256SUMS
+            rm -f "${sum_files[@]}"
+          fi
+
+          files=()
+          manifests=()
+          for f in *; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              update-*.json) manifests+=("$f") ;;
+              *) files+=("$f") ;;
+            esac
+          done
+
+          if [ "${#files[@]}" -eq 0 ] && [ "${#manifests[@]}" -eq 0 ]; then
+            echo "::error::No release assets found to upload"
+            exit 1
+          fi
+          if [ "${#files[@]}" -gt 0 ]; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          fi
+          if [ "${#manifests[@]}" -gt 0 ]; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${manifests[@]}"
+          fi

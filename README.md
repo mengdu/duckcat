@@ -13,7 +13,7 @@ Built in Go with <a href="https://github.com/egoist/mygo">MyGo</a> and <a href="
   <img src="./preview.png" width="49%" alt="Duckcat dark preview">
 </p>
 
----
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/duckcat)
 
 ## Features
 

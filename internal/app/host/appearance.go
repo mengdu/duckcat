@@ -3,6 +3,7 @@ package host
 import (
 	"duckcat/internal/config"
 	"duckcat/internal/theme"
+	"math"
 	"path/filepath"
 	"strings"
 
@@ -80,6 +81,7 @@ func (a *Host) CurrentPalette() *theme.Palette {
 }
 
 func (a *Host) ApplyTheme(c *ui.Context, fade *theme.Fade) *theme.Palette {
+	c.SetZoom(a.CurrentZoom())
 	target := a.ResolvePalette(c.Theme().Dark)
 	var p *theme.Palette
 	if fade != nil {
@@ -146,4 +148,94 @@ func (a *Host) ReloadThemes() (customCount int, errCount int) {
 	a.SyncThemeSource()
 	a.Invalidate()
 	return customCount, len(errs)
+}
+
+var zoomSteps = []float32{0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3}
+
+// ZoomSteps returns the supported UI zoom presets in ascending order.
+func ZoomSteps() []float32 {
+	out := make([]float32, len(zoomSteps))
+	copy(out, zoomSteps)
+	return out
+}
+
+const (
+	minZoom float32 = 0.5
+	maxZoom float32 = 3
+)
+
+func normalizeZoom(z float32) float32 {
+	if math.IsNaN(float64(z)) || math.IsInf(float64(z), 0) || z <= 0 {
+		return 1
+	}
+	return min(max(z, minZoom), maxZoom)
+}
+
+// CurrentZoom returns the persisted UI zoom factor, defaulting to 1.
+func (a *Host) CurrentZoom() float32 {
+	if a.Config == nil {
+		return 1
+	}
+	return normalizeZoom(a.Config.Appearance.Zoom)
+}
+
+// SetZoom updates and persists the UI zoom factor across open windows.
+func (a *Host) SetZoom(z float32) {
+	if a.Config == nil {
+		a.Config = &config.Config{}
+	}
+	norm := normalizeZoom(z)
+	stored := norm
+	if math.Abs(float64(norm-1)) < 0.001 {
+		norm = 1
+		stored = 0
+	}
+	if a.CurrentZoom() == norm && a.Config.Appearance.Zoom == stored {
+		return
+	}
+	a.Config.Appearance.Zoom = stored
+	if err := a.SaveConfig(); err != nil {
+		mo.Errorf("save config fail: %s", err.Error())
+		a.ToastPending = "Failed to save settings"
+	}
+	a.Invalidate()
+}
+
+// ZoomIn steps to the next larger preset zoom factor.
+func (a *Host) ZoomIn() {
+	cur := a.CurrentZoom()
+	next := zoomSteps[len(zoomSteps)-1]
+	for _, s := range zoomSteps {
+		if s > cur+0.001 {
+			next = s
+			break
+		}
+	}
+	a.SetZoom(next)
+}
+
+// ZoomOut steps to the next smaller preset zoom factor.
+func (a *Host) ZoomOut() {
+	cur := a.CurrentZoom()
+	next := zoomSteps[0]
+	for i := len(zoomSteps) - 1; i >= 0; i-- {
+		if zoomSteps[i] < cur-0.001 {
+			next = zoomSteps[i]
+			break
+		}
+	}
+	a.SetZoom(next)
+}
+
+// ResetZoom restores the UI zoom factor to 100%.
+func (a *Host) ResetZoom() {
+	a.SetZoom(1)
+}
+
+// HandleZoomShortcuts registers Cmd/Ctrl+0, +, =, and - zoom shortcuts on c.
+func (a *Host) HandleZoomShortcuts(c *ui.Context) {
+	c.OnShortcut(ui.Cmd, ui.Key0, a.ResetZoom)
+	c.OnShortcut(ui.Cmd, ui.KeyEqual, a.ZoomIn)
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyEqual, a.ZoomIn)
+	c.OnShortcut(ui.Cmd, ui.KeyMinus, a.ZoomOut)
 }

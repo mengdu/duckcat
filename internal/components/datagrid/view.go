@@ -1,6 +1,7 @@
 package datagrid
 
 import (
+	"duckcat/internal/components/frosted"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -62,7 +63,7 @@ func View(c *ui.Context, s *State, cfg Config) ui.Element {
 					cfg.OnCellMenu(m, s.ctx.row, s.ctx.col)
 				}
 			}
-		})
+		}, frosted.MenuOptions())
 	}
 
 	root.Children(func() {

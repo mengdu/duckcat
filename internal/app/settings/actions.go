@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"duckcat/internal/app/host"
 	"os"
 
 	"github.com/egoist/mygo"
@@ -56,12 +57,21 @@ func (a *Module) Open() {
 		return
 	}
 	win := mygo.NewWindow(a.WindowOptions())
+	a.window = win
+	stopScaleWatch := host.WatchDisplayScale(win, func(scale float32) {
+		if a.window != win || a.displayScale == scale {
+			return
+		}
+		a.displayScale = scale
+		win.Invalidate()
+	})
 	win.OnClosed(func() {
+		stopScaleWatch()
 		if a.window == win {
 			a.window = nil
+			a.displayScale = 0
 		}
 	})
-	a.window = win
 }
 
 func (a *Module) openThemesDir() {

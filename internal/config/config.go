@@ -22,6 +22,7 @@ type Appearance struct {
 	BorderWidth float32 `yaml:"borderWidth,omitempty"`
 	Theme       string  `yaml:"theme,omitempty"`
 	Appearance  string  `yaml:"appearance,omitempty"` // "", "system", "light", "dark"
+	Zoom        float32 `yaml:"zoom,omitempty"`
 }
 
 type Config struct {

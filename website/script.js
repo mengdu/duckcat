@@ -1,19 +1,79 @@
 'use strict';
 
+const THEME_STORAGE_KEY = 'duckcat-theme';
+const THEME_COLORS = { light: '#faf9fd', dark: '#121118' };
+
 const preview = document.getElementById('app-preview');
 const previewButtons = document.querySelectorAll('[data-preview]');
+const themeToggle = document.getElementById('theme-toggle');
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+
+function setPreviewMode(mode) {
+  const next = mode === 'dark' ? 'dark' : 'light';
+  preview.src = `assets/preview-${next}.png`;
+  preview.alt = `Duckcat in ${next} mode, showing SQL queries, quick query switching, and a results grid with custom column renderers`;
+  previewButtons.forEach((item) => {
+    const selected = item.dataset.preview === next;
+    item.classList.toggle('active', selected);
+    item.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+function readSavedTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === 'light' || saved === 'dark' ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function applySiteTheme(theme, { persist = false, syncPreview = true } = {}) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  if (themeMeta) {
+    themeMeta.setAttribute('content', THEME_COLORS[next]);
+  }
+  if (themeToggle) {
+    const actionLabel = next === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+    themeToggle.setAttribute('aria-label', actionLabel);
+    themeToggle.setAttribute('title', actionLabel);
+  }
+  if (syncPreview) {
+    setPreviewMode(next);
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {}
+  }
+}
+
+const colorSchemeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+const initialTheme = document.documentElement.dataset.theme === 'dark' || document.documentElement.dataset.theme === 'light'
+  ? document.documentElement.dataset.theme
+  : (readSavedTheme() || (colorSchemeQuery?.matches ? 'dark' : 'light'));
+applySiteTheme(initialTheme, { persist: false, syncPreview: true });
+
+if (themeToggle) {
+  themeToggle.addEventListener('click', () => {
+    const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    applySiteTheme(current === 'dark' ? 'light' : 'dark', { persist: true, syncPreview: true });
+  });
+}
+
+if (colorSchemeQuery?.addEventListener) {
+  colorSchemeQuery.addEventListener('change', (event) => {
+    if (!readSavedTheme()) {
+      applySiteTheme(event.matches ? 'dark' : 'light', { persist: false, syncPreview: true });
+    }
+  });
+}
 
 // Both images are local, so the page also works when opened directly from disk.
 previewButtons.forEach((button) => {
   button.addEventListener('click', () => {
-    const mode = button.dataset.preview;
-    preview.src = `assets/preview-${mode}.png`;
-    preview.alt = `Duckcat in ${mode} mode, showing SQL queries, quick query switching, and a results grid with custom column renderers`;
-    previewButtons.forEach((item) => {
-      const selected = item === button;
-      item.classList.toggle('active', selected);
-      item.setAttribute('aria-pressed', String(selected));
-    });
+    setPreviewMode(button.dataset.preview);
   });
 });
 

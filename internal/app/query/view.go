@@ -2,6 +2,7 @@ package query
 
 import (
 	"duckcat/internal/app/host"
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/iconbutton"
 	"duckcat/internal/components/lucide"
 	"duckcat/internal/components/selectmenu"
@@ -213,22 +214,31 @@ func (a *Module) queryToolbarView(c *ui.Context, tab *Tab) {
 				tab.SoftWrap = !tab.SoftWrap
 			}
 			m.Submenu("Indentation", func(sub *ui.Menu) {
-				if sub.Item("Spaces").Radio(!tab.UseTabs).Chosen() {
+				if sub.Item("Spaces").Checked(!tab.UseTabs).Chosen() {
 					tab.UseTabs = false
 				}
-				if sub.Item("Tabs").Radio(tab.UseTabs).Chosen() {
+				if sub.Item("Tabs").Checked(tab.UseTabs).Chosen() {
 					tab.UseTabs = true
 				}
 			})
 			m.Submenu("Max Rows", func(sub *ui.Menu) {
 				for _, option := range []struct {
-					limit int
-					label string
+					limit    int
+					label    string
+					trailing string
 				}{
-					{1000, "1K"}, {10000, "10K"}, {50000, "50K"}, {100000, "100K"},
-					{200000, "200K"}, {500000, "500K"}, {1000000, "1M"},
+					{1000, "1K", "1,000"},
+					{10000, "10K", "10,000"},
+					{50000, "50K", "50,000"},
+					{100000, "100K", "100,000"},
+					{200000, "200K", "200,000"},
+					{500000, "500K", "500,000"},
+					{1000000, "1M", "1,000,000"},
+					{2000000, "2M", "2,000,000"},
+					{5000000, "5M", "5,000,000"},
+					{10000000, "10M", "10,000,000"},
 				} {
-					if sub.Item(option.label).Radio(tab.MaxRows == option.limit).Chosen() {
+					if sub.Item(option.label).Trailing(option.trailing).Checked(tab.MaxRows == option.limit).Chosen() {
 						tab.MaxRows = option.limit
 					}
 				}
@@ -237,10 +247,7 @@ func (a *Module) queryToolbarView(c *ui.Context, tab *Tab) {
 			if m.Item("Clear Results").Disabled(tab.QueryResult == nil && tab.QueryError == "").Chosen() {
 				tab.Clear()
 			}
-		}, ui.PopoverMenuButtonOptions{
-			At:   ui.AnchorBottomEnd,
-			Self: ui.AnchorTopEnd,
-		})
+		}, frosted.MenuButtonOptions(ui.AnchorBottomEnd, ui.AnchorTopEnd))
 	})
 }
 
@@ -424,5 +431,5 @@ func (a *Module) attachTabContextMenu(el ui.Element, tab *Tab, idx int, action *
 		if m.Item("Close All").Chosen() {
 			*action = func() { a.CloseTabsMatching(func(_ *Tab, _ int) bool { return true }) }
 		}
-	})
+	}, frosted.MenuOptions())
 }

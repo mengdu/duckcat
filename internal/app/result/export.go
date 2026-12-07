@@ -2,6 +2,7 @@ package result
 
 import (
 	"bytes"
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/iconbutton"
 	"duckcat/internal/components/lucide"
 	"duckcat/internal/db"
@@ -60,10 +61,7 @@ func (a *Module) exportMenuButton(c *ui.Context, tab *Document) {
 		if m.Item("Export SQL INSERT…").Chosen() {
 			a.exportResultsToFile(c, tab, exportFormatSQL)
 		}
-	}, ui.PopoverMenuButtonOptions{
-		At:   ui.AnchorBottomEnd,
-		Self: ui.AnchorTopEnd,
-	})
+	}, frosted.MenuButtonOptions(ui.AnchorBottomEnd, ui.AnchorTopEnd))
 }
 
 func (a *Module) copyGridSelectionTSV(c *ui.Context, tab *Document) {

@@ -1,6 +1,7 @@
 package savedquery
 
 import (
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/iconbutton"
 	"duckcat/internal/components/liststatus"
 	"duckcat/internal/components/lucide"
@@ -47,7 +48,7 @@ func (a *Module) View(c *ui.Context) {
 					if m.Item("Delete…").Danger().Disabled(a.Loading).Chosen() {
 						a.Dialog = DialogState{Open: true, Removing: true, Panel: e.Panel}
 					}
-				})
+				}, frosted.MenuOptions())
 				if item.DoubleClicked() {
 					a.OnOpen(e.Panel, false)
 				}

@@ -17,6 +17,10 @@ const (
 	TopStripHeight  float32 = 34
 	BottomBarHeight float32 = 26
 	EditorFontSize  float32 = 13
+
+	defaultBorderWidth float32 = 0.5
+	minLowDPIBorder    float32 = 1
+	hiDPIScaleMin      float32 = 2
 )
 
 // Host contains application services shared by the feature modules. It does not
@@ -34,6 +38,7 @@ type Host struct {
 	ToastPending  string
 	SidebarWidth  float32
 	SidebarHidden bool
+	DisplayScale  float32
 
 	// Overrides let the headless UI tests supply the same services as a window.
 	DispatchOverride    func(func())
@@ -52,11 +57,67 @@ func (a *Host) LoadConfig() error {
 	return nil
 }
 
+// BorderWidth returns the hairline border width for the main window's current
+// display scale, clamped to at least 1px on non-HiDPI displays.
 func (a *Host) BorderWidth() float32 {
+	return a.BorderWidthForScale(a.DisplayScale)
+}
+
+// BorderWidthForScale returns the border width for a given display scale
+// factor, enforcing at least 1px when scale is below 2x.
+func (a *Host) BorderWidthForScale(scale float32) float32 {
+	bw := defaultBorderWidth
 	if a.Config != nil && a.Config.Appearance.BorderWidth > 0 {
-		return a.Config.Appearance.BorderWidth
+		bw = a.Config.Appearance.BorderWidth
 	}
-	return 0.5
+	if scale < hiDPIScaleMin && bw < minLowDPIBorder {
+		return minLowDPIBorder
+	}
+	return bw
+}
+
+// WindowDisplayScale returns the scale factor of the display hosting w, falling
+// back to the primary display or 1 when unavailable.
+func WindowDisplayScale(w *mygo.Window) float32 {
+	if w == nil {
+		return 1
+	}
+	d := mygo.Screen.DisplayMatching(w.Bounds())
+	if d.ScaleFactor <= 0 {
+		d = mygo.Screen.PrimaryDisplay()
+	}
+	if d.ScaleFactor <= 0 {
+		return 1
+	}
+	return float32(d.ScaleFactor)
+}
+
+// WatchDisplayScale immediately reports w's current display scale and notifies
+// onChange whenever the window moves, resizes, or display settings change.
+func WatchDisplayScale(w *mygo.Window, onChange func(scale float32)) func() {
+	if w == nil {
+		return func() {}
+	}
+	var last float32
+	sync := func() {
+		scale := WindowDisplayScale(w)
+		if scale == last {
+			return
+		}
+		last = scale
+		if onChange != nil {
+			onChange(scale)
+		}
+	}
+	sync()
+	offMove := w.OnMove(sync)
+	offResize := w.OnResize(sync)
+	offDisplays := mygo.Screen.OnDisplaysChanged(sync)
+	return func() {
+		offMove()
+		offResize()
+		offDisplays()
+	}
 }
 
 // InitialBackgroundColor returns the active theme's chrome color as #rrggbb.

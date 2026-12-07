@@ -2,6 +2,7 @@ package quickopen
 
 import (
 	"duckcat/internal/app/host"
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/lucide"
 	"duckcat/internal/theme"
 	"fmt"
@@ -93,7 +94,7 @@ func (a *Module) View(c *ui.Context) {
 				Width(420).MaxWidthPercent(92).
 				Margin(max(c.TitleBar().Height, host.TitleBarHeight)+8, 0, 0, 0).
 				Radius(10).Clip().
-				Background(p.Surface).Border(1, p.Border).
+				Material(frosted.Surface{Base: p.Surface}).Border(1, p.Border).
 				Role(ui.RoleDialog).Label("Search Queries")
 			if p.Dark {
 				box.Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.40))

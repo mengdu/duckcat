@@ -1,6 +1,7 @@
 package objectviewer
 
 import (
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/lucide"
 	"fmt"
 	"math"
@@ -99,7 +100,7 @@ func View(c *ui.Context, s *State, cfg Config) ui.Element {
 			menuRow := row
 			rowEl.PopoverMenu(func(m *ui.Menu) {
 				cfg.OnRowMenu(m, menuRow)
-			})
+			}, frosted.MenuOptions())
 		}
 
 		rowEl.Children(func() {

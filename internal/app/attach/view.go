@@ -1,6 +1,7 @@
 package attach
 
 import (
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/iconbutton"
 	"duckcat/internal/components/lucide"
 	modalsize "duckcat/internal/components/modal"
@@ -121,7 +122,7 @@ func (a *Module) View(c *ui.Context) {
 				if m.Item("Delete…").Chosen() {
 					a.OpenDelete(att)
 				}
-			})
+			}, frosted.MenuOptions())
 		}
 	})
 }

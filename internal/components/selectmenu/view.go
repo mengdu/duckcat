@@ -1,6 +1,7 @@
 package selectmenu
 
 import (
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/lucide"
 
 	"github.com/egoist/mygo/ui"
@@ -36,10 +37,10 @@ func View(c *ui.Context, label, current, placeholder string, options []string, o
 			return
 		}
 		for _, opt := range options {
-			if m.Item(opt).Radio(opt == current).Chosen() {
+			if m.Item(opt).Checked(opt == current).Chosen() {
 				onSelect(opt)
 			}
 		}
-	})
+	}, frosted.MenuButtonOptions(0, 0))
 	return btn
 }

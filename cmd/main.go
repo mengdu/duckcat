@@ -27,7 +27,7 @@ func main() {
 			{Role: mygo.RoleQuit},
 		}},
 		{Role: mygo.RoleEditMenu},
-		{Role: mygo.RoleViewMenu},
+		a.ViewMenuItem(),
 		{Role: mygo.RoleWindowMenu},
 	}))
 	mygo.Theme.SetSource(a.ThemeSource())

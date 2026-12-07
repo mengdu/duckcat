@@ -80,6 +80,7 @@ func (a *App) hasOpenModal() bool {
 }
 
 func (a *App) handleGlobalShortcuts(c *ui.Context) {
+	a.HandleZoomShortcuts(c)
 	c.OnShortcut(ui.Cmd, ui.KeyComma, a.Settings.Open)
 	c.OnShortcut(ui.Cmd, ui.KeyP, func() { a.QuickOpen.Open(true) })
 	c.OnShortcut(ui.Cmd, ui.KeyK, func() { a.QuickOpen.Open(true) })

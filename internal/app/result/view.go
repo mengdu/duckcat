@@ -3,9 +3,12 @@ package result
 import (
 	"duckcat/internal/app/host"
 	"duckcat/internal/components/badge"
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/lucide"
 	"duckcat/internal/db"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -74,8 +77,10 @@ func (a *Module) resultHeaderView(c *ui.Context, tab *Document) {
 		if tab.QueryResult != nil && tab.QueryError == "" {
 			res := tab.QueryResult
 			sec := float64(res.Used) / 1000.0
-			summary := fmt.Sprintf("%d rows, %d columns returned in %.3fs",
-				len(res.Data), len(res.Fields), sec)
+			summary := fmt.Sprintf("%s rows, %s columns returned in %.3fs",
+				formatGroupedNumber(strconv.Itoa(len(res.Data))),
+				formatGroupedNumber(strconv.Itoa(len(res.Fields))),
+				sec)
 			ui.Text(c, summary).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Shrink(1)
 			if res.HasMore {
 				badge.View(c, fmt.Sprintf("Limit %d", res.MaxRowsQuery), t.Warning, t.Warning.Alpha(0.15)).
@@ -190,13 +195,33 @@ func (a *Module) StatusBarView(c *ui.Context, tab *Document, actions func()) {
 		BorderWidth(a.BorderWidth(), 0, 0, 0).BorderColor(t.Border).
 		Label("Results status bar").Children(func() {
 		if compactSQL != "" {
-			sqlBtn := ui.ButtonBase(c).Grow(1).MinWidth(0).Justify(ui.Start).
-				Tooltip(executedSQL).Label("Executed SQL").OnClick(func() {
-				services.WriteClipboard(executedSQL)
-				c.Toast("Executed SQL copied")
-			})
-			sqlBtn.Children(func() {
-				ui.Text(c, compactSQL).FontSize(11).TextColor(p.StatusFg).SingleLine()
+			ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Children(func() {
+				sqlRow := ui.Row(c.Key("status-sql")).MaxWidthPercent(100).MinWidth(0).FillHeight().
+					Gap(4).AlignItems(ui.Center).Label("Executed SQL")
+				hovered := sqlRow.Hovered()
+				sqlRow.Children(func() {
+					ui.Text(c, compactSQL).FontSize(11).TextColor(p.StatusFg).
+						SingleLine().Shrink(1).MinWidth(0).Tooltip(executedSQL)
+					if hovered {
+						copyBtn := ui.ButtonBase(c.Key("status-sql-copy")).Size(20, 20).Radius(t.Radius).
+							Center().Shrink(0).Label("Copy SQL").Tooltip("Copy SQL").
+							OnClick(func() {
+								services.WriteClipboard(executedSQL)
+								c.Toast("Executed SQL copied")
+							})
+						col := p.StatusFg
+						if copyBtn.Pressed() {
+							copyBtn.Background(t.SurfacePressed)
+							col = t.Text
+						} else if copyBtn.Hovered() {
+							copyBtn.Background(t.SurfaceHover)
+							col = t.Text
+						}
+						copyBtn.Children(func() {
+							ui.Icon(c, lucide.IconCopy).FontSize(12).TextColor(col)
+						})
+					}
+				})
 			})
 		} else {
 			ui.Box(c).Grow(1).MinWidth(0)
@@ -211,10 +236,45 @@ func (a *Module) StatusBarView(c *ui.Context, tab *Document, actions func()) {
 			ui.Text(c, fmt.Sprintf("Ln %d, Col %d", pos.Line+1, pos.Col+1)).
 				FontSize(11).TextColor(p.StatusFg).SingleLine().Shrink(0)
 		}
+		if zoom := a.CurrentZoom(); math.Abs(float64(zoom-1)) >= 0.001 {
+			a.zoomStatusButton(c, zoom, p.StatusFg)
+		}
 		if actions != nil {
 			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(actions)
 		}
 	})
+}
+
+func (a *Module) zoomStatusButton(c *ui.Context, zoom float32, fg ui.Color) {
+	t := c.Theme()
+	label := fmt.Sprintf("%d%%", int(math.Round(float64(zoom)*100)))
+	btn := ui.ButtonBase(c.Key("status-zoom")).Height(20).Padding(0, 5).Gap(2).
+		Radius(t.Radius).AlignItems(ui.Center).Shrink(0).
+		Label("Zoom level").Tooltip(fmt.Sprintf("Zoom %s (click to change)", label))
+	col := fg
+	if btn.Pressed() {
+		btn.Background(t.SurfacePressed)
+		col = t.Text
+	} else if btn.Hovered() {
+		btn.Background(t.SurfaceHover)
+		col = t.Text
+	}
+	btn.Children(func() {
+		ui.Text(c, label).FontSize(11).TextColor(col).SingleLine()
+		ui.Icon(c, lucide.IconChevronDown).FontSize(10).TextColor(col).Shrink(0)
+	})
+	btn.PopoverMenuButton(func(m *ui.Menu) {
+		for _, step := range host.ZoomSteps() {
+			pct := fmt.Sprintf("%d%%", int(math.Round(float64(step)*100)))
+			item := m.Item(pct).Checked(math.Abs(float64(zoom-step)) < 0.001)
+			if step == 1 {
+				item.Shortcut(ui.Cmd, ui.Key0)
+			}
+			if item.Chosen() {
+				a.SetZoom(step)
+			}
+		}
+	}, frosted.MenuButtonOptions(ui.AnchorTopEnd, ui.AnchorBottomEnd))
 }
 
 func (tab *State) gridSelectionSummary() string {

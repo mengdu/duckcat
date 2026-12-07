@@ -1716,9 +1716,9 @@ func TestCellInspectorDockedLayoutAndResize(t *testing.T) {
 func TestQueryToolbarOptions(t *testing.T) {
 	h := newTestHarness(t, savedquery.Panel{Title: "ToolbarOptions", Content: "SELECT 1;"})
 	tab := h.app.Query.ActiveTab()
-	choose := func(submenu, option string) {
+	openSubmenu := func(submenu string) {
 		t.Helper()
-		for _, label := range []string{"Query Actions", submenu, option} {
+		for _, label := range []string{"Query Actions", submenu} {
 			if err := h.tester.Click(label); err != nil {
 				t.Fatalf("click %s: %v", label, err)
 			}
@@ -1729,7 +1729,14 @@ func TestQueryToolbarOptions(t *testing.T) {
 		label string
 		want  string
 	}{{"Tabs", "\t"}, {"Spaces", "  "}} {
-		choose("Indentation", tc.label)
+		openSubmenu("Indentation")
+		if _, ok := h.tester.AccessByRole(ui.RoleMenuItemCheckBox, tc.label); !ok {
+			t.Fatalf("%s: expected RoleMenuItemCheckBox", tc.label)
+		}
+		if err := h.tester.Click(tc.label); err != nil {
+			t.Fatalf("click %s: %v", tc.label, err)
+		}
+		h.pump()
 		if err := h.tester.Click("SQL editor ToolbarOptions"); err != nil {
 			t.Fatal(err)
 		}
@@ -1751,10 +1758,36 @@ func TestQueryToolbarOptions(t *testing.T) {
 		t.Fatal("unexpected Save button in query toolbar")
 	}
 	for _, tc := range []struct {
-		label string
-		limit int
-	}{{"1K", 1000}, {"10K", 10000}, {"50K", 50000}, {"100K", 100000}, {"200K", 200000}, {"500K", 500000}, {"1M", 1000000}} {
-		choose("Max Rows", tc.label)
+		label    string
+		trailing string
+		limit    int
+	}{
+		{"1K", "1,000", 1000},
+		{"10K", "10,000", 10000},
+		{"50K", "50,000", 50000},
+		{"100K", "100,000", 100000},
+		{"200K", "200,000", 200000},
+		{"500K", "500,000", 500000},
+		{"1M", "1,000,000", 1000000},
+		{"2M", "2,000,000", 2000000},
+		{"5M", "5,000,000", 5000000},
+		{"10M", "10,000,000", 10000000},
+	} {
+		openSubmenu("Max Rows")
+		if !slices.Contains(h.tester.Texts(), tc.trailing) {
+			t.Fatalf("%s: missing trailing text %q in %q", tc.label, tc.trailing, h.tester.Texts())
+		}
+		item, ok := h.tester.AccessByRole(ui.RoleMenuItemCheckBox, tc.label)
+		if !ok {
+			t.Fatalf("%s: expected RoleMenuItemCheckBox", tc.label)
+		}
+		if item.Checked != (tab.MaxRows == tc.limit) {
+			t.Fatalf("%s: checked = %v, want %v", tc.label, item.Checked, tab.MaxRows == tc.limit)
+		}
+		if err := h.tester.Click(tc.label); err != nil {
+			t.Fatalf("click %s: %v", tc.label, err)
+		}
+		h.pump()
 		if tab.MaxRows != tc.limit {
 			t.Fatalf("%s: max rows = %d, want %d", tc.label, tab.MaxRows, tc.limit)
 		}
@@ -2117,5 +2150,75 @@ func TestWelcomeEmptyWorkspaceActions(t *testing.T) {
 	h.pump()
 	if len(h.app.Query.Tabs) != 1 {
 		t.Fatalf("expected New Query to create 1 tab, got %d", len(h.app.Query.Tabs))
+	}
+}
+
+func TestViewMenuZoomActions(t *testing.T) {
+	h := newTestHarness(t)
+	viewMenu := h.app.ViewMenuItem()
+	if viewMenu.Role != mygo.RoleViewMenu {
+		t.Fatalf("ViewMenuItem role = %q, want %q", viewMenu.Role, mygo.RoleViewMenu)
+	}
+	byRole := map[mygo.MenuRole]*mygo.MenuItem{}
+	for _, item := range viewMenu.Submenu {
+		if item.Role != "" {
+			byRole[item.Role] = item
+		}
+	}
+	for _, role := range []mygo.MenuRole{mygo.RoleResetZoom, mygo.RoleZoomIn, mygo.RoleZoomOut} {
+		it := byRole[role]
+		if it == nil || it.Click == nil {
+			t.Fatalf("missing Click handler for View menu role %q", role)
+		}
+	}
+
+	byRole[mygo.RoleZoomIn].Click(byRole[mygo.RoleZoomIn], nil)
+	h.pump()
+	if got := h.app.CurrentZoom(); got != 1.1 {
+		t.Fatalf("after RoleZoomIn Click: zoom = %v, want 1.1", got)
+	}
+	cfg, err := config.Load(h.app.ConfigFile)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	if cfg.Appearance.Zoom != 1.1 {
+		t.Fatalf("persisted config Zoom = %v, want 1.1", cfg.Appearance.Zoom)
+	}
+
+	h.tester.Key(ui.Cmd, ui.KeyEqual)
+	h.pump()
+	if got := h.app.CurrentZoom(); got != 1.25 {
+		t.Fatalf("after Cmd+=: zoom = %v, want 1.25", got)
+	}
+
+	h.tester.Key(ui.Cmd, ui.KeyMinus)
+	h.pump()
+	if got := h.app.CurrentZoom(); got != 1.1 {
+		t.Fatalf("after Cmd+-: zoom = %v, want 1.1", got)
+	}
+
+	byRole[mygo.RoleResetZoom].Click(byRole[mygo.RoleResetZoom], nil)
+	h.pump()
+	if got := h.app.CurrentZoom(); got != 1 {
+		t.Fatalf("after RoleResetZoom Click: zoom = %v, want 1", got)
+	}
+	cfg, err = config.Load(h.app.ConfigFile)
+	if err != nil {
+		t.Fatalf("config.Load after reset: %v", err)
+	}
+	if cfg.Appearance.Zoom != 0 {
+		t.Fatalf("persisted config Zoom after reset = %v, want 0", cfg.Appearance.Zoom)
+	}
+
+	byRole[mygo.RoleZoomOut].Click(byRole[mygo.RoleZoomOut], nil)
+	h.pump()
+	if got := h.app.CurrentZoom(); got != 0.9 {
+		t.Fatalf("after RoleZoomOut Click: zoom = %v, want 0.9", got)
+	}
+
+	h.tester.Key(ui.Cmd, ui.Key0)
+	h.pump()
+	if got := h.app.CurrentZoom(); got != 1 {
+		t.Fatalf("after Cmd+0: zoom = %v, want 1", got)
 	}
 }

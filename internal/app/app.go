@@ -152,7 +152,15 @@ func (a *App) initModules() {
 // Start loads window data only after DispatchFor can publish worker results.
 func (a *App) Start(window *mygo.Window) {
 	a.MainWindow = window
+	stopScaleWatch := host.WatchDisplayScale(window, func(scale float32) {
+		if a.MainWindow != window || a.DisplayScale == scale {
+			return
+		}
+		a.DisplayScale = scale
+		window.Invalidate()
+	})
 	window.OnClosed(func() {
+		stopScaleWatch()
 		a.Query.FlushSession()
 		if a.MainWindow == window {
 			a.MainWindow = nil
@@ -173,3 +181,21 @@ func (a *App) Start(window *mygo.Window) {
 }
 
 func (a *App) SettingsMenuItem() *mygo.MenuItem { return a.Settings.SettingsMenuItem() }
+
+// ViewMenuItem returns the View application menu with working zoom items.
+func (a *App) ViewMenuItem() *mygo.MenuItem {
+	return &mygo.MenuItem{
+		Role: mygo.RoleViewMenu,
+		Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleReload},
+			{Role: mygo.RoleForceReload},
+			{Role: mygo.RoleToggleDevTools},
+			mygo.Separator(),
+			{Role: mygo.RoleResetZoom, Click: func(*mygo.MenuItem, *mygo.Window) { a.ResetZoom() }},
+			{Role: mygo.RoleZoomIn, Click: func(*mygo.MenuItem, *mygo.Window) { a.ZoomIn() }},
+			{Role: mygo.RoleZoomOut, Click: func(*mygo.MenuItem, *mygo.Window) { a.ZoomOut() }},
+			mygo.Separator(),
+			{Role: mygo.RoleToggleFullScreen},
+		},
+	}
+}

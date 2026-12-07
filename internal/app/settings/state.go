@@ -19,6 +19,7 @@ const (
 type Module struct {
 	*host.Host
 	window       *mygo.Window
+	displayScale float32
 	fade         theme.Fade
 	section      string
 	OpenOverride func()

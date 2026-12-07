@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"duckcat/internal/components/frosted"
 	"duckcat/internal/components/liststatus"
 	"duckcat/internal/components/lucide"
 	"duckcat/internal/db"
@@ -128,7 +129,7 @@ func (a *Module) databaseNodeView(c *ui.Context, tree ui.TreeParts, root, node *
 				a.DropDialog = dropDialog{Open: true, Target: dropTarget{Kind: "TABLE", Database: database.Name, Schema: table.Schema, Name: table.Name}}
 			}
 		}
-	})
+	}, frosted.MenuOptions())
 	item.Group(func() {
 		if !node.Loaded {
 			return

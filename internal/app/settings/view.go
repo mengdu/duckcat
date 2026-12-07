@@ -13,6 +13,7 @@ import (
 
 func (a *Module) View(c *ui.Context) {
 	p := a.ApplyTheme(c, &a.fade)
+	a.HandleZoomShortcuts(c)
 	c.OnShortcut(ui.Cmd, ui.KeyW, func() {
 		if a.window != nil {
 			a.window.Close()
@@ -29,9 +30,17 @@ func (a *Module) View(c *ui.Context) {
 	})
 }
 
+func (a *Module) borderWidth() float32 {
+	scale := a.displayScale
+	if scale <= 0 {
+		scale = a.DisplayScale
+	}
+	return a.BorderWidthForScale(scale)
+}
+
 func (a *Module) settingsSidebarView(c *ui.Context, p *theme.Palette) {
 	ui.Column(c.Key("settings-sidebar")).Width(190).Shrink(0).Padding(14, 10, 10, 10).Gap(10).
-		Background(p.Chrome).BorderWidth(0, a.BorderWidth(), 0, 0).BorderColor(p.Border).Children(func() {
+		Background(p.Chrome).BorderWidth(0, a.borderWidth(), 0, 0).BorderColor(p.Border).Children(func() {
 		ui.Column(c.Key("settings-sections")).Gap(2).Grow(1).Children(func() {
 			item := ui.ButtonBase(c.Key("settings-sec-appearance")).FillWidth().Height(30).
 				Padding(0, 10).Gap(8).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
@@ -43,7 +52,7 @@ func (a *Module) settingsSidebarView(c *ui.Context, p *theme.Palette) {
 		})
 
 		ui.Column(c.Key("settings-links")).Gap(2).Padding(8, 0, 0, 0).
-			BorderWidth(a.BorderWidth(), 0, 0, 0).BorderColor(p.Border).Children(func() {
+			BorderWidth(a.borderWidth(), 0, 0, 0).BorderColor(p.Border).Children(func() {
 			a.settingsSidebarLink(c, p, "themes-dir", lucide.IconFolderOpen, "themes/", "Open Themes Folder", a.openThemesDir)
 			a.settingsSidebarLink(c, p, "config-yaml", lucide.IconFileText, "config.yaml", "Reveal config.yaml", a.revealConfigFile)
 		})
@@ -75,7 +84,7 @@ func (a *Module) settingsAppearanceView(c *ui.Context, p *theme.Palette) {
 
 	// Header
 	ui.Row(c.Key("settings-head")).Height(52).Padding(0, 22).Gap(10).AlignItems(ui.Center).Shrink(0).
-		BorderWidth(0, 0, a.BorderWidth(), 0).BorderColor(p.Border).Children(func() {
+		BorderWidth(0, 0, a.borderWidth(), 0).BorderColor(p.Border).Children(func() {
 		ui.Box(c.Key("settings-head-icon")).Size(26, 26).Radius(7).Shrink(0).Center().
 			Background(p.Accent.Alpha(0.14)).Children(func() {
 			ui.Icon(c, lucide.IconPalette).FontSize(14).TextColor(p.Accent)

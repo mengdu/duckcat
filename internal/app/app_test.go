@@ -2164,10 +2164,35 @@ func TestViewMenuZoomActions(t *testing.T) {
 		t.Fatalf("ViewMenuItem role = %q, want %q", viewMenu.Role, mygo.RoleViewMenu)
 	}
 	byRole := map[mygo.MenuRole]*mygo.MenuItem{}
+	byID := map[string]*mygo.MenuItem{}
 	for _, item := range viewMenu.Submenu {
 		if item.Role != "" {
 			byRole[item.Role] = item
 		}
+		if item.ID != "" {
+			byID[item.ID] = item
+		}
+	}
+	if byRole[mygo.RoleReload] != nil || byRole[mygo.RoleForceReload] != nil {
+		t.Fatalf("expected Reload and ForceReload omitted from View menu, got reload=%v forceReload=%v",
+			byRole[mygo.RoleReload] != nil, byRole[mygo.RoleForceReload] != nil)
+	}
+	if (byRole[mygo.RoleToggleDevTools] != nil) != mygo.IsDev() {
+		t.Fatalf("ToggleDevTools presence = %v, want %v (IsDev)", byRole[mygo.RoleToggleDevTools] != nil, mygo.IsDev())
+	}
+	toggleSidebar := byID["toggle-sidebar"]
+	if toggleSidebar == nil || toggleSidebar.Accelerator != "CmdOrCtrl+B" || toggleSidebar.Click == nil {
+		t.Fatalf("unexpected toggle-sidebar menu item: %+v", toggleSidebar)
+	}
+	toggleSidebar.Click(toggleSidebar, nil)
+	h.pump()
+	if !h.app.SidebarHidden {
+		t.Fatal("expected toggle-sidebar Click to hide sidebar")
+	}
+	toggleSidebar.Click(toggleSidebar, nil)
+	h.pump()
+	if h.app.SidebarHidden {
+		t.Fatal("expected second toggle-sidebar Click to restore sidebar")
 	}
 	for _, role := range []mygo.MenuRole{mygo.RoleResetZoom, mygo.RoleZoomIn, mygo.RoleZoomOut} {
 		it := byRole[role]

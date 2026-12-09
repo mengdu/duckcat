@@ -3,6 +3,7 @@ package main
 import (
 	"duckcat/internal/app"
 	"log"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -17,15 +18,28 @@ func main() {
 	}
 
 	mygo.Use(updater.Plugin)
+	appItems := []*mygo.MenuItem{
+		{Role: mygo.RoleAbout},
+		updater.MenuItem(),
+		mygo.Separator(),
+		a.SettingsMenuItem(),
+		mygo.Separator(),
+	}
+	if runtime.GOOS == "darwin" {
+		appItems = append(appItems,
+			// Non-nil empty submenu so MyGo's darwin backend registers NSApp.setServicesMenu:.
+			&mygo.MenuItem{Role: mygo.RoleServices, Submenu: []*mygo.MenuItem{}},
+			mygo.Separator(),
+			&mygo.MenuItem{Role: mygo.RoleHide},
+			&mygo.MenuItem{Role: mygo.RoleHideOthers},
+			&mygo.MenuItem{Role: mygo.RoleUnhide},
+			mygo.Separator(),
+		)
+	}
+	appItems = append(appItems, &mygo.MenuItem{Role: mygo.RoleQuit})
+
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Duckcat", Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout},
-			updater.MenuItem(),
-			mygo.Separator(),
-			a.SettingsMenuItem(),
-			mygo.Separator(),
-			{Role: mygo.RoleQuit},
-		}},
+		{Label: "Duckcat", Submenu: appItems},
 		{Role: mygo.RoleEditMenu},
 		a.ViewMenuItem(),
 		{Role: mygo.RoleWindowMenu},

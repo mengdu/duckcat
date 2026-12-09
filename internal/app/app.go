@@ -184,20 +184,35 @@ func (a *App) Start(window *mygo.Window) {
 
 func (a *App) SettingsMenuItem() *mygo.MenuItem { return a.Settings.SettingsMenuItem() }
 
-// ViewMenuItem returns the View application menu with working zoom items.
+func (a *App) ToggleSidebar() {
+	a.SidebarHidden = !a.SidebarHidden
+	a.Invalidate()
+}
+
+// ViewMenuItem returns the View application menu with working sidebar and zoom items.
 func (a *App) ViewMenuItem() *mygo.MenuItem {
-	return &mygo.MenuItem{
-		Role: mygo.RoleViewMenu,
-		Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleReload},
-			{Role: mygo.RoleForceReload},
-			{Role: mygo.RoleToggleDevTools},
-			mygo.Separator(),
-			{Role: mygo.RoleResetZoom, Click: func(*mygo.MenuItem, *mygo.Window) { a.ResetZoom() }},
-			{Role: mygo.RoleZoomIn, Click: func(*mygo.MenuItem, *mygo.Window) { a.ZoomIn() }},
-			{Role: mygo.RoleZoomOut, Click: func(*mygo.MenuItem, *mygo.Window) { a.ZoomOut() }},
-			mygo.Separator(),
-			{Role: mygo.RoleToggleFullScreen},
+	items := []*mygo.MenuItem{
+		{
+			ID:          "toggle-sidebar",
+			Label:       "Toggle Sidebar",
+			Accelerator: "CmdOrCtrl+B",
+			Click:       func(*mygo.MenuItem, *mygo.Window) { a.ToggleSidebar() },
 		},
+		mygo.Separator(),
+		{Role: mygo.RoleResetZoom, Click: func(*mygo.MenuItem, *mygo.Window) { a.ResetZoom() }},
+		{Role: mygo.RoleZoomIn, Click: func(*mygo.MenuItem, *mygo.Window) { a.ZoomIn() }},
+		{Role: mygo.RoleZoomOut, Click: func(*mygo.MenuItem, *mygo.Window) { a.ZoomOut() }},
+		mygo.Separator(),
+		{Role: mygo.RoleToggleFullScreen},
+	}
+	if mygo.IsDev() {
+		items = append(items,
+			mygo.Separator(),
+			&mygo.MenuItem{Role: mygo.RoleToggleDevTools},
+		)
+	}
+	return &mygo.MenuItem{
+		Role:    mygo.RoleViewMenu,
+		Submenu: items,
 	}
 }

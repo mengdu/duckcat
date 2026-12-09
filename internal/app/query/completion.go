@@ -1,6 +1,8 @@
 package query
 
 import (
+	"duckcat/internal/db"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -293,75 +295,73 @@ func dotCompletionContext(sql string, wordStart int) ([]string, bool) {
 	return parts, true
 }
 
-func (a *Module) dotQualifiedCompletions(tab *Tab, qualifiers []string) []editor.Completion {
-	seen := make(map[string]bool)
+// catalogCompletions includes every loaded database regardless of the active
+// editor context. Qualifiers only narrow an explicitly qualified identifier.
+func (a *Module) catalogCompletions(tab *Tab, qualifiers []string) []editor.Completion {
 	var items []editor.Completion
-	add := func(label string, kind editor.CompletionKind, detail string) {
-		if label == "" || seen[strings.ToLower(label)] {
+	seen := make(map[string]bool)
+	loadedDatabases := make(map[string]bool, len(a.Catalog.Databases))
+	for _, node := range a.Catalog.Databases {
+		loadedDatabases[strings.ToLower(node.Label)] = true
+	}
+	add := func(label string, kind editor.CompletionKind, detail, insert string) {
+		key := fmt.Sprintf("%d:%s:%s", kind, strings.ToLower(label), detail)
+		if label == "" || seen[key] {
 			return
 		}
-		seen[strings.ToLower(label)] = true
-		items = append(items, editor.Completion{
-			Label:  label,
-			Kind:   kind,
-			Detail: detail,
-		})
+		seen[key] = true
+		items = append(items, editor.Completion{Label: label, Kind: kind, Detail: detail, Insert: insert})
 	}
-
-	switch len(qualifiers) {
-	case 1:
-		q := qualifiers[0]
-		for _, dbNode := range a.Catalog.Databases {
-			if strings.EqualFold(dbNode.Label, q) {
-				for _, schemaName := range a.Catalog.SchemasByDB[dbNode.Label] {
-					add(schemaName, editor.CompletionModule, "schema")
-				}
-				for _, schemaNode := range dbNode.Children {
-					add(schemaNode.Label, editor.CompletionModule, "schema")
-				}
+	matches := func(parts ...string) bool {
+		if len(qualifiers) != len(parts) {
+			return false
+		}
+		for i, part := range parts {
+			if !strings.EqualFold(qualifiers[i], part) {
+				return false
 			}
 		}
-		for dbName, schemas := range a.Catalog.SchemasByDB {
-			if strings.EqualFold(dbName, q) {
-				for _, schemaName := range schemas {
-					add(schemaName, editor.CompletionModule, "schema")
-				}
-			}
+		return true
+	}
+	if len(qualifiers) == 0 {
+		for _, node := range a.Catalog.Databases {
+			add(node.Label, editor.CompletionModule, "database", completionIdentifier(node.Label))
 		}
-
-		// Also support schema.table against the active database (or any loaded database).
-		activeDB := ""
-		if tab != nil {
-			activeDB = tab.Database
+	}
+	for _, entry := range a.Catalog.CompletionEntries {
+		if !loadedDatabases[strings.ToLower(entry.Database)] {
+			continue
 		}
-		for _, dbNode := range a.Catalog.Databases {
-			if activeDB != "" && !strings.EqualFold(dbNode.Label, activeDB) {
-				continue
-			}
-			for _, schemaNode := range dbNode.Children {
-				if strings.EqualFold(schemaNode.Label, q) {
-					for _, obj := range schemaNode.Children {
-						add(obj.Label, editor.CompletionType, obj.Type)
-					}
-				}
-			}
+		if len(qualifiers) == 0 || matches(entry.Database) {
+			add(entry.Schema, editor.CompletionModule, "schema · "+entry.Database, completionIdentifier(entry.Schema))
 		}
-	case 2:
-		dbQ, schemaQ := qualifiers[0], qualifiers[1]
-		for _, dbNode := range a.Catalog.Databases {
-			if !strings.EqualFold(dbNode.Label, dbQ) {
-				continue
+		if entry.Table == "" {
+			continue
+		}
+		if len(qualifiers) == 0 || matches(entry.Schema) || matches(entry.Database, entry.Schema) {
+			insert := completionIdentifier(entry.Table)
+			if len(qualifiers) == 0 && (tab == nil || !strings.EqualFold(entry.Database, tab.Database) || !strings.EqualFold(entry.Schema, tab.Schema)) {
+				insert = db.QuoteIdentifier(entry.Database) + "." + db.QuoteIdentifier(entry.Schema) + "." + db.QuoteIdentifier(entry.Table)
 			}
-			for _, schemaNode := range dbNode.Children {
-				if strings.EqualFold(schemaNode.Label, schemaQ) {
-					for _, obj := range schemaNode.Children {
-						add(obj.Label, editor.CompletionType, obj.Type)
-					}
-				}
-			}
+			add(entry.Table, editor.CompletionType, entry.Kind+" · "+entry.Database+"."+entry.Schema, insert)
+		}
+		if entry.Column != "" && (len(qualifiers) == 0 || matches(entry.Table) || matches(entry.Schema, entry.Table) || matches(entry.Database, entry.Schema, entry.Table)) {
+			detail := "column · " + entry.Database + "." + entry.Schema + "." + entry.Table + " · " + entry.DataType
+			add(entry.Column, editor.CompletionField, detail, completionIdentifier(entry.Column))
 		}
 	}
 	return items
+}
+
+// Keep ordinary names readable and quote names containing spaces, punctuation
+// or a leading digit. Quoted identifiers also work after quoted qualifiers.
+func completionIdentifier(name string) string {
+	for i, r := range name {
+		if !(unicode.IsLetter(r) || r == '_' || i > 0 && unicode.IsDigit(r)) {
+			return db.QuoteIdentifier(name)
+		}
+	}
+	return name
 }
 
 func (a *Module) buildSQLCompletions(tab *Tab, req editor.CompletionRequest) []editor.Completion {
@@ -375,9 +375,8 @@ func (a *Module) buildSQLCompletions(tab *Tab, req editor.CompletionRequest) []e
 
 	wordStart := max(0, req.Offset-len(req.Prefix))
 	if qualifiers, hasDot := dotCompletionContext(sql, wordStart); hasDot {
-		dotItems := a.dotQualifiedCompletions(tab, qualifiers)
-		if len(dotItems) > 0 {
-			return dotItems
+		if items := a.catalogCompletions(tab, qualifiers); len(items) > 0 {
+			return items
 		}
 		if !req.Explicit && req.Prefix == "" {
 			return nil
@@ -387,56 +386,36 @@ func (a *Module) buildSQLCompletions(tab *Tab, req editor.CompletionRequest) []e
 	}
 
 	preferLower := req.Prefix != "" && !strings.ContainsFunc(req.Prefix, unicode.IsUpper)
-
-	seen := make(map[string]bool, len(coreSQLKeywords)+len(a.Catalog.Keywords)+len(a.Catalog.Functions)+32)
-	items := make([]editor.Completion, 0, len(coreSQLKeywords)+len(a.Catalog.Keywords)+len(a.Catalog.Functions)+32)
-
+	keywordCase := strings.ToLower
+	if tab != nil && tab.UppercaseKeywords {
+		keywordCase = strings.ToUpper
+	}
+	seen := make(map[string]bool)
+	var items []editor.Completion
 	add := func(label string, kind editor.CompletionKind, detail string, matchTypedCase bool) {
-		if label == "" {
-			return
-		}
-		key := strings.ToLower(label)
-		if seen[key] {
+		key := fmt.Sprintf("%d:%s", kind, strings.ToLower(label))
+		if label == "" || seen[key] {
 			return
 		}
 		seen[key] = true
-		comp := editor.Completion{
-			Label:  label,
-			Kind:   kind,
-			Detail: detail,
-		}
+		comp := editor.Completion{Label: label, Kind: kind, Detail: detail}
 		if matchTypedCase && preferLower {
-			comp.FilterText = key
+			comp.FilterText = strings.ToLower(label)
 		}
 		items = append(items, comp)
 	}
-
 	for _, kw := range coreSQLKeywords {
-		add(kw, editor.CompletionKeyword, "keyword", true)
+		add(keywordCase(kw), editor.CompletionKeyword, "keyword", true)
 	}
 	for _, kw := range a.Catalog.Keywords {
-		add(strings.ToUpper(kw), editor.CompletionKeyword, "keyword", true)
+		add(keywordCase(kw), editor.CompletionKeyword, "keyword", true)
 	}
 	for _, typ := range coreSQLTypes {
-		add(typ, editor.CompletionType, "type", true)
+		add(keywordCase(typ), editor.CompletionType, "type", true)
 	}
-	for _, dbNode := range a.Catalog.Databases {
-		add(dbNode.Label, editor.CompletionModule, "database", false)
-		for _, schemaNode := range dbNode.Children {
-			add(schemaNode.Label, editor.CompletionModule, "schema", false)
-			for _, obj := range schemaNode.Children {
-				add(obj.Label, editor.CompletionType, obj.Type, false)
-			}
-		}
-	}
-	if tab != nil && tab.Database != "" {
-		for _, s := range a.Catalog.SchemasByDB[tab.Database] {
-			add(s, editor.CompletionModule, "schema", false)
-		}
-	}
+	items = append(items, a.catalogCompletions(tab, nil)...)
 	for _, fn := range a.Catalog.Functions {
 		add(fn, editor.CompletionFunction, "function", false)
 	}
-
 	return items
 }

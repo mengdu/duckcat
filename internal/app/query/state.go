@@ -17,22 +17,24 @@ const queryProgressDelay = 150 * time.Millisecond
 // Tab owns the editor and execution state of one workspace tab. Result display
 // state is embedded so it survives tab switches without coupling result to query.
 type Tab struct {
-	ID          string
-	Title       string
-	SavedName   string
-	Database    string
-	Schema      string
-	Content     string
-	Temporarily bool
+	ID                string
+	Title             string
+	SavedName         string
+	Database          string
+	Schema            string
+	Content           string
+	UppercaseKeywords bool
+	Temporarily       bool
 
-	Editor        *editor.State
-	editorVersion uint64
-	savedPanel    savedquery.Panel
-	savedContent  string
-	savedDatabase string
-	savedSchema   string
-	saving        bool
-	saveError     error
+	Editor                 *editor.State
+	editorVersion          uint64
+	savedPanel             savedquery.Panel
+	savedContent           string
+	savedDatabase          string
+	savedSchema            string
+	savedUppercaseKeywords bool
+	saving                 bool
+	saveError              error
 
 	SideBySide           bool
 	SplitPercent         float32

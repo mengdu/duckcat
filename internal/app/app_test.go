@@ -38,6 +38,7 @@ func newTestHarness(t *testing.T, initialPanels ...savedquery.Panel) *testHarnes
 		t.Fatalf("InitAt: %v", err)
 	}
 	t.Cleanup(func() {
+		a.Catalog.CancelCompletionLoad()
 		a.Query.FlushSession()
 		a.Results.FlushExportHistory()
 		if a.DB != nil {
@@ -66,7 +67,7 @@ func newTestHarness(t *testing.T, initialPanels ...savedquery.Panel) *testHarnes
 	a.SavedQueries.Refresh()
 	a.Catalog.LoadSQLCatalog()
 	h.waitUntil(t, 3*time.Second, func() bool {
-		return !a.Catalog.Loading && !a.SavedQueries.Loading && a.Catalog.Loaded
+		return !a.Catalog.Loading && !a.Catalog.CompletionLoading && !a.SavedQueries.Loading && a.Catalog.Loaded
 	})
 	return h
 }
@@ -993,44 +994,44 @@ func TestSQLEditorKeywordAndObjectCompletions(t *testing.T) {
 	}
 	h.pump()
 
-	// Typing "sel" shows SELECT and Tab accepts it.
+	// Typing "sel" shows select and Tab accepts it.
 	h.tester.Type("sel")
 	h.pump()
-	if !h.tester.HasText("SELECT") {
+	if !h.tester.HasText("select") {
 		t.Fatalf("expected SELECT in completion popup after 'sel', texts=%v", h.tester.Texts())
 	}
 	h.tester.Key(0, ui.KeyTab)
 	h.pump()
-	if got := tab.Editor.Buffer.String(); got != "SELECT" {
-		t.Fatalf("expected buffer 'SELECT' after Tab, got %q", got)
+	if got := tab.Editor.Buffer.String(); got != "select" {
+		t.Fatalf("expected buffer 'select' after Tab, got %q", got)
 	}
 
-	// Typing " * from t wh" shows WHERE in popup; continuing "er" and pressing Tab accepts WHERE.
+	// Typing " * from t wh" shows where in popup; continuing "er" and pressing Tab accepts where.
 	h.tester.Type(" * from t ")
 	h.tester.Type("wh")
 	h.pump()
-	if !h.tester.HasText("WHERE") {
+	if !h.tester.HasText("where") {
 		t.Fatalf("expected WHERE in completion popup after 'wh', texts=%v", h.tester.Texts())
 	}
 	h.tester.Type("er")
 	h.pump()
 	h.tester.Key(0, ui.KeyTab)
 	h.pump()
-	if got := tab.Editor.Buffer.String(); !strings.HasSuffix(got, "WHERE") {
-		t.Fatalf("expected buffer to end with WHERE, got %q", got)
+	if got := tab.Editor.Buffer.String(); !strings.HasSuffix(got, "where") {
+		t.Fatalf("expected buffer to end with where, got %q", got)
 	}
 
-	// Typing " a = 1 lim" shows LIMIT and Enter accepts it.
+	// Typing " a = 1 lim" shows limit and Enter accepts it.
 	h.tester.Type(" a = 1 ")
 	h.tester.Type("lim")
 	h.pump()
-	if !h.tester.HasText("LIMIT") {
+	if !h.tester.HasText("limit") {
 		t.Fatalf("expected LIMIT in completion popup after 'lim', texts=%v", h.tester.Texts())
 	}
 	h.tester.Key(0, ui.KeyEnter)
 	h.pump()
-	if got := tab.Editor.Buffer.String(); !strings.HasSuffix(got, "LIMIT") {
-		t.Fatalf("expected buffer to end with LIMIT after Enter, got %q", got)
+	if got := tab.Editor.Buffer.String(); !strings.HasSuffix(got, "limit") {
+		t.Fatalf("expected buffer to end with limit after Enter, got %q", got)
 	}
 
 	clearEditor := func() {
@@ -1061,7 +1062,7 @@ func TestSQLEditorKeywordAndObjectCompletions(t *testing.T) {
 	clearEditor()
 	h.tester.Type("SELECT 'sel")
 	h.pump()
-	if h.tester.HasText("keyword") {
+	if slices.Contains(h.tester.Texts(), "keyword") {
 		t.Fatalf("did not expect completion popup inside string literal, texts=%v", h.tester.Texts())
 	}
 
@@ -1069,7 +1070,7 @@ func TestSQLEditorKeywordAndObjectCompletions(t *testing.T) {
 	clearEditor()
 	h.tester.Type("-- sel")
 	h.pump()
-	if h.tester.HasText("keyword") {
+	if slices.Contains(h.tester.Texts(), "keyword") {
 		t.Fatalf("did not expect completion popup inside SQL comment, texts=%v", h.tester.Texts())
 	}
 }

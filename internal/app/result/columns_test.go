@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1131,11 +1132,23 @@ func TestColumnsExportAndCopyRespectVisibility(t *testing.T) {
 			if err := tt.Click(tc.item); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case done := <-updates:
-				done()
-			case <-time.After(3 * time.Second):
-				t.Fatalf("timed out waiting for %s", tc.item)
+			deadline := time.NewTimer(3 * time.Second)
+			defer deadline.Stop()
+			// Starting and progress also dispatch updates. Read the file only
+			// after this export's completion callback has closed its writer.
+			for {
+				record := slices.IndexFunc(module.ExportHistory.Items, func(item ExportRecord) bool {
+					return item.FileName == tc.filename && item.Status == ExportStatusDone
+				})
+				if record >= 0 {
+					break
+				}
+				select {
+				case update := <-updates:
+					update()
+				case <-deadline.C:
+					t.Fatalf("timed out waiting for %s", tc.item)
+				}
 			}
 			data, err := os.ReadFile(filepath.Join(exportDir, tc.filename))
 			if err != nil {

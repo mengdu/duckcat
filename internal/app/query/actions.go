@@ -11,20 +11,22 @@ import (
 
 func (a *Module) newQueryTabFromPanel(panel savedquery.Panel, preview bool) *Tab {
 	return &Tab{
-		ID:             a.nextTabID(),
-		Title:          panel.Title,
-		SavedName:      panel.Title,
-		Database:       panel.Database,
-		Schema:         panel.Schema,
-		Content:        panel.Content,
-		Temporarily:    preview,
-		savedPanel:     panel,
-		savedContent:   panel.Content,
-		savedDatabase:  panel.Database,
-		savedSchema:    panel.Schema,
-		SplitPercent:   50,
-		MaxRows:        db.MAX_ROWS_QUERY,
-		lastCursorLine: -1,
+		ID:                     a.nextTabID(),
+		Title:                  panel.Title,
+		SavedName:              panel.Title,
+		Database:               panel.Database,
+		Schema:                 panel.Schema,
+		Content:                panel.Content,
+		UppercaseKeywords:      panel.UppercaseKeywords,
+		Temporarily:            preview,
+		savedPanel:             panel,
+		savedContent:           panel.Content,
+		savedDatabase:          panel.Database,
+		savedSchema:            panel.Schema,
+		savedUppercaseKeywords: panel.UppercaseKeywords,
+		SplitPercent:           50,
+		MaxRows:                db.MAX_ROWS_QUERY,
+		lastCursorLine:         -1,
 	}
 }
 

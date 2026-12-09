@@ -102,17 +102,9 @@ func (a *App) initModules() {
 	a.Query.EmptyView = a.emptyWorkspaceView
 	a.Query.OnActivated = a.QuickOpen.Remember
 	a.Query.QueryLogsButton = a.QueryLogs.ButtonView
-	a.Query.OnCatalogChanged = func(database string) {
+	a.Results.FooterStatus = a.Catalog.CompletionStatusView
+	a.Query.OnCatalogChanged = func(string) {
 		a.Catalog.Refresh()
-		if database != "" {
-			a.Catalog.RefreshSchemas(database)
-		}
-	}
-	a.Catalog.ActiveDatabase = func() string {
-		if tab := a.Query.ActiveTab(); tab != nil {
-			return tab.Database
-		}
-		return ""
 	}
 	a.Results.FindDocument = func(id string) *result.Document {
 		if tab := a.Query.FindTab(id); tab != nil {
@@ -165,6 +157,7 @@ func (a *App) Start(window *mygo.Window) {
 		a.Query.FlushSession()
 		a.Results.FlushExportHistory()
 		if a.MainWindow == window {
+			a.Catalog.CancelCompletionLoad()
 			a.MainWindow = nil
 			a.Catalog.Loading = false
 			a.SavedQueries.Loading = false

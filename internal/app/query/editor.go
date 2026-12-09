@@ -12,11 +12,12 @@ import (
 // Dirty reports whether the tab has unsaved changes.
 func (tab *Tab) Dirty() bool {
 	if tab.SavedName == "" {
-		return strings.TrimSpace(tab.Content) != ""
+		return strings.TrimSpace(tab.Content) != "" || tab.UppercaseKeywords
 	}
 	return tab.Content != tab.savedContent ||
 		tab.Database != tab.savedDatabase ||
-		tab.Schema != tab.savedSchema
+		tab.Schema != tab.savedSchema ||
+		tab.UppercaseKeywords != tab.savedUppercaseKeywords
 }
 
 // syncEditor ensures the editor state exists, mirrors buffer edits, and refreshes active statement highlighting.
@@ -91,6 +92,7 @@ func (tab *Tab) syncEditor(a *Module, theme *ui.Theme) {
 			start := req.Offset - len(req.Prefix)
 			tab.Editor.ShowCompletions(start, items)
 		}
+		tab.Editor.RenderCompletions = renderSQLCompletions
 	}
 
 	tab.Editor.Font = ui.Font{Size: host.EditorFontSize}

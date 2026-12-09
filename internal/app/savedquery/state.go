@@ -5,12 +5,13 @@ import (
 )
 
 type Panel struct {
-	Title     string
-	Database  string
-	Schema    string
-	Content   string
-	CreatedAt string
-	UpdatedAt string
+	Title             string
+	Database          string
+	Schema            string
+	Content           string
+	UppercaseKeywords bool `json:",omitempty"`
+	CreatedAt         string
+	UpdatedAt         string
 }
 
 type Item struct {

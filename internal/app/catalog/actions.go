@@ -25,6 +25,7 @@ func (a *Module) Refresh() {
 		return
 	}
 	a.Loading = true
+	a.CancelCompletionLoad()
 	a.Err = nil
 	window, database := a.MainWindow, a.DB
 	a.Invalidate()
@@ -42,7 +43,6 @@ func (a *Module) Refresh() {
 				}
 				a.schemaEpoch++
 				a.SchemasByDB = make(map[string][]string)
-				a.schemasLoading = make(map[string]bool)
 				a.Databases = make([]Node, len(items))
 				for i, item := range items {
 					old := previous[item.Name]
@@ -52,50 +52,8 @@ func (a *Module) Refresh() {
 					old.Type, old.Label, old.Value, old.HasChild = "database", item.Name, item, true
 					a.Databases[i] = old
 				}
-				if database := a.ActiveDatabase(); database != "" {
-					a.EnsureSchemasLoaded(database)
-				} else if len(items) > 0 {
-					a.EnsureSchemasLoaded(items[0].Name)
-				}
+				a.RefreshCompletions()
 			}
-		})
-	}()
-}
-
-func (a *Module) EnsureSchemasLoaded(dbName string) {
-	if dbName == "" || a.DB == nil || a.schemasLoading[dbName] {
-		return
-	}
-	if _, ok := a.SchemasByDB[dbName]; ok {
-		return
-	}
-	a.RefreshSchemas(dbName)
-}
-
-func (a *Module) RefreshSchemas(dbName string) {
-	if dbName == "" || a.DB == nil || a.schemasLoading[dbName] || (a.MainWindow == nil && a.DispatchOverride == nil) {
-		return
-	}
-	if a.schemasLoading == nil {
-		a.schemasLoading = make(map[string]bool)
-	}
-	a.schemasLoading[dbName] = true
-	window, database, epoch := a.MainWindow, a.DB, a.schemaEpoch
-	go func() {
-		items, err := database.GetSchemas(dbName)
-		a.DispatchFor(window, func() {
-			if epoch != a.schemaEpoch {
-				return
-			}
-			delete(a.schemasLoading, dbName)
-			if err != nil {
-				return
-			}
-			names := make([]string, len(items))
-			for i, item := range items {
-				names[i] = item.Name
-			}
-			a.SchemasByDB[dbName] = names
 		})
 	}()
 }

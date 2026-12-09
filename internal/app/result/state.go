@@ -68,5 +68,6 @@ type Module struct {
 	Inspector     InspectorState
 	ExportHistory ExportHistoryState
 	FindDocument  func(string) *Document
+	FooterStatus  func(*ui.Context)
 	images        columnImageCache
 }

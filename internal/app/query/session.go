@@ -23,21 +23,23 @@ type Session struct {
 }
 
 type sessionTab struct {
-	Title         string           `json:"title"`
-	SavedName     string           `json:"savedName,omitempty"`
-	Database      string           `json:"database,omitempty"`
-	Schema        string           `json:"schema,omitempty"`
-	Content       string           `json:"content"`
-	Preview       bool             `json:"preview,omitempty"`
-	SavedPanel    savedquery.Panel `json:"savedPanel"`
-	SavedContent  string           `json:"savedContent"`
-	SavedDatabase string           `json:"savedDatabase,omitempty"`
-	SavedSchema   string           `json:"savedSchema,omitempty"`
-	SoftWrap      bool             `json:"softWrap,omitempty"`
-	UseTabs       bool             `json:"useTabs,omitempty"`
-	MaxRows       int              `json:"maxRows,omitempty"`
-	SideBySide    bool             `json:"sideBySide,omitempty"`
-	SplitPercent  float32          `json:"splitPercent,omitempty"`
+	Title                  string           `json:"title"`
+	SavedName              string           `json:"savedName,omitempty"`
+	Database               string           `json:"database,omitempty"`
+	Schema                 string           `json:"schema,omitempty"`
+	Content                string           `json:"content"`
+	UppercaseKeywords      bool             `json:"uppercaseKeywords,omitempty"`
+	Preview                bool             `json:"preview,omitempty"`
+	SavedPanel             savedquery.Panel `json:"savedPanel"`
+	SavedContent           string           `json:"savedContent"`
+	SavedDatabase          string           `json:"savedDatabase,omitempty"`
+	SavedSchema            string           `json:"savedSchema,omitempty"`
+	SavedUppercaseKeywords bool             `json:"savedUppercaseKeywords,omitempty"`
+	SoftWrap               bool             `json:"softWrap,omitempty"`
+	UseTabs                bool             `json:"useTabs,omitempty"`
+	MaxRows                int              `json:"maxRows,omitempty"`
+	SideBySide             bool             `json:"sideBySide,omitempty"`
+	SplitPercent           float32          `json:"splitPercent,omitempty"`
 }
 
 type sessionStore struct {
@@ -69,9 +71,11 @@ func (a *Module) RestoreSession() {
 		tab := &Tab{
 			ID: a.nextTabID(), Title: saved.Title, SavedName: saved.SavedName,
 			Database: saved.Database, Schema: saved.Schema, Content: saved.Content,
-			Temporarily: saved.Preview, savedPanel: saved.SavedPanel,
+			UppercaseKeywords: saved.UppercaseKeywords,
+			Temporarily:       saved.Preview, savedPanel: saved.SavedPanel,
 			savedContent: saved.SavedContent, savedDatabase: saved.SavedDatabase, savedSchema: saved.SavedSchema,
-			SoftWrap: saved.SoftWrap, UseTabs: saved.UseTabs, MaxRows: saved.MaxRows, SplitPercent: saved.SplitPercent, SideBySide: saved.SideBySide, lastCursorLine: -1,
+			savedUppercaseKeywords: saved.SavedUppercaseKeywords,
+			SoftWrap:               saved.SoftWrap, UseTabs: saved.UseTabs, MaxRows: saved.MaxRows, SplitPercent: saved.SplitPercent, SideBySide: saved.SideBySide, lastCursorLine: -1,
 		}
 		a.Tabs = append(a.Tabs, tab)
 	}
@@ -98,10 +102,12 @@ func (a *Module) RememberSession() {
 		}
 		state.Tabs = append(state.Tabs, sessionTab{
 			Title: tab.Title, SavedName: tab.SavedName, Database: tab.Database, Schema: tab.Schema, Content: content,
-			Preview: tab.Temporarily, SavedPanel: tab.savedPanel, SavedContent: tab.savedContent,
+			UppercaseKeywords: tab.UppercaseKeywords,
+			Preview:           tab.Temporarily, SavedPanel: tab.savedPanel, SavedContent: tab.savedContent,
 			SavedDatabase: tab.savedDatabase, SavedSchema: tab.savedSchema, SoftWrap: tab.SoftWrap,
-			UseTabs: tab.UseTabs,
-			MaxRows: tab.MaxRows, SplitPercent: tab.SplitPercent, SideBySide: tab.SideBySide,
+			SavedUppercaseKeywords: tab.savedUppercaseKeywords,
+			UseTabs:                tab.UseTabs,
+			MaxRows:                tab.MaxRows, SplitPercent: tab.SplitPercent, SideBySide: tab.SideBySide,
 		})
 		if tab.ID == a.ActiveTabID {
 			state.Active = i

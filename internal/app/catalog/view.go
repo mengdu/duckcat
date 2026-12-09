@@ -76,7 +76,7 @@ func (a *Module) View(c *ui.Context) {
 				}
 			})
 		})
-		if a.Loading || refreshing(a.Databases) || len(a.schemasLoading) > 0 {
+		if a.Loading || refreshing(a.Databases) || a.CompletionLoading {
 			ui.Progress(c.Key("catalog-refresh-progress"), -1).Absolute().Top(0).Left(0).Right(0).Height(2).Label("Refreshing databases")
 		}
 	})

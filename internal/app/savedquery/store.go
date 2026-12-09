@@ -26,8 +26,12 @@ func (a *Store) List() ([]Panel, error) {
 	if err != nil || len(files) == 0 {
 		return nil, err
 	}
-	rows, err := a.DB.DB.Query(`select Title, Database, Schema, Content, CreatedAt, UpdatedAt
-		from read_json(?)
+	rows, err := a.DB.DB.Query(`select Title, Database, Schema, Content, CreatedAt, UpdatedAt,
+		coalesce(UppercaseKeywords, false)
+		from read_json(?, columns = {
+			Title: 'VARCHAR', Database: 'VARCHAR', Schema: 'VARCHAR', Content: 'VARCHAR',
+			CreatedAt: 'VARCHAR', UpdatedAt: 'VARCHAR', UppercaseKeywords: 'BOOLEAN'
+		})
 		order by Title asc`, pattern)
 	if err != nil {
 		return nil, err
@@ -35,7 +39,7 @@ func (a *Store) List() ([]Panel, error) {
 	defer rows.Close()
 
 	arr, err := db.ScanRows(rows, func(v *Panel) []any {
-		return []any{&v.Title, &v.Database, &v.Schema, &v.Content, &v.CreatedAt, &v.UpdatedAt}
+		return []any{&v.Title, &v.Database, &v.Schema, &v.Content, &v.CreatedAt, &v.UpdatedAt, &v.UppercaseKeywords}
 	})
 	if err != nil {
 		return nil, err

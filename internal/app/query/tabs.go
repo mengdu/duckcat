@@ -28,10 +28,16 @@ func (a *Module) FindTab(id string) *Tab {
 }
 
 func (a *Module) SetActiveTab(id string) {
+	previousDatabase := ""
+	if tab := a.ActiveTab(); tab != nil {
+		previousDatabase = tab.Database
+	}
 	a.ActiveTabID = id
 	if tab := a.FindTab(id); tab != nil {
 		a.activePanelID = tab.SavedName
-		a.Catalog.EnsureSchemasLoaded(tab.Database)
+		if !strings.EqualFold(previousDatabase, tab.Database) {
+			a.Catalog.RefreshCompletions()
+		}
 		if tab.SavedName != "" {
 			a.OnActivated("saved:" + tab.SavedName)
 		} else {
@@ -143,6 +149,7 @@ func (a *Module) duplicateTab(tab *Tab) {
 	tab.syncEditor(a, nil)
 	duplicate := a.NewScratchpadTab(tab.Database, tab.Schema, tab.Content, false)
 	duplicate.UseTabs = tab.UseTabs
+	duplicate.UppercaseKeywords = tab.UppercaseKeywords
 	duplicate.SideBySide = tab.SideBySide
 	duplicate.SplitPercent = tab.SplitPercent
 }
@@ -280,6 +287,7 @@ func (a *Module) SaveTab(id string, closeAfter bool) {
 	panel.Database = tab.Database
 	panel.Schema = tab.Schema
 	panel.Content = tab.Content
+	panel.UppercaseKeywords = tab.UppercaseKeywords
 
 	tab.saving, tab.saveError = true, nil
 	window, state := a.MainWindow, tab.Editor
@@ -309,10 +317,11 @@ func (a *Module) SubmitSaveAs() {
 	}
 	tab.syncEditor(a, nil)
 	panel := savedquery.Panel{
-		Title:    d.Name,
-		Database: tab.Database,
-		Schema:   tab.Schema,
-		Content:  tab.Content,
+		Title:             d.Name,
+		Database:          tab.Database,
+		Schema:            tab.Schema,
+		Content:           tab.Content,
+		UppercaseKeywords: tab.UppercaseKeywords,
 	}
 	d.busy, d.err = true, nil
 	window, tabID, state, closeAfter := a.MainWindow, tab.ID, tab.Editor, d.closeAfter
@@ -362,6 +371,7 @@ func (a *Module) completeTabSave(id string, state any, panel savedquery.Panel, e
 	tab.savedContent = panel.Content
 	tab.savedDatabase = panel.Database
 	tab.savedSchema = panel.Schema
+	tab.savedUppercaseKeywords = panel.UppercaseKeywords
 	if tab.Content == tab.savedContent && tab.Editor != nil {
 		tab.Editor.Buffer.MarkSaved()
 	}

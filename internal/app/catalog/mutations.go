@@ -28,8 +28,8 @@ func (a *Module) canMutate() bool {
 // caches. Branch loads also reject old roots once Refresh replaces the tree.
 func (a *Module) refreshAfterMutation() {
 	a.schemaEpoch++
+	a.CancelCompletionLoad()
 	a.SchemasByDB = make(map[string][]string)
-	a.schemasLoading = make(map[string]bool)
 	a.Refresh()
 }
 

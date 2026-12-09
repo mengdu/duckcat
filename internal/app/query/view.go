@@ -157,7 +157,7 @@ func (a *Module) queryToolbarView(c *ui.Context, tab *Tab) {
 			if tab.Database != choice {
 				tab.Database = choice
 				tab.Schema = "main"
-				a.Catalog.RefreshSchemas(choice)
+				a.Catalog.RefreshCompletions()
 			}
 		})
 
@@ -187,6 +187,30 @@ func (a *Module) queryToolbarView(c *ui.Context, tab *Tab) {
 			}
 			ui.Icon(c, lucide.IconStopSquare).FontSize(12).TextColor(iconColor)
 		})
+
+		caseLabel, nextCase, caseIcon := "lowercase", "UPPERCASE", lucide.IconCaseLower
+		if tab.UppercaseKeywords {
+			caseLabel, nextCase, caseIcon = "UPPERCASE", "lowercase", lucide.IconCaseUpper
+		}
+		caseBtn := ui.ButtonBase(c.Key("keyword-case")).Size(24, 24).Radius(t.Radius).Center().Shrink(0).
+			Label("Toggle SQL keyword case").Checked(tab.UppercaseKeywords).
+			Tooltip(fmt.Sprintf("SQL keywords: %s (click to use %s)", caseLabel, nextCase)).
+			OnClick(func() {
+				tab.UppercaseKeywords = !tab.UppercaseKeywords
+				if tab.Editor != nil {
+					tab.Editor.ShowCompletions(-1, nil)
+				}
+			})
+		caseColor := t.TextMuted
+		if tab.UppercaseKeywords {
+			caseBtn.Background(a.CurrentPalette().Active)
+			caseColor = a.CurrentPalette().Accent
+		} else if caseBtn.Pressed() {
+			caseBtn.Background(t.SurfacePressed)
+		} else if caseBtn.Hovered() {
+			caseBtn.Background(t.SurfaceHover)
+		}
+		caseBtn.Children(func() { ui.Icon(c, caseIcon).FontSize(15).TextColor(caseColor) })
 
 		if tab.queryProgressVisible(c) {
 			c.AnimationFrame()

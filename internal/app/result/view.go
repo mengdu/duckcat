@@ -190,38 +190,43 @@ func (a *Module) StatusBarView(c *ui.Context, tab *Document, actions func()) {
 		Background(p.Status).
 		BorderWidth(a.BorderWidth(), 0, 0, 0).BorderColor(t.Border).
 		Label("Results status bar").Children(func() {
-		if compactSQL != "" {
-			ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Children(func() {
-				sqlRow := ui.Row(c.Key("status-sql")).MaxWidthPercent(100).MinWidth(0).FillHeight().
-					Gap(4).AlignItems(ui.Center).Label("Executed SQL")
-				hovered := sqlRow.Hovered()
-				sqlRow.Children(func() {
-					ui.Text(c, compactSQL).FontSize(11).TextColor(p.StatusFg).
-						SingleLine().Shrink(1).MinWidth(0).Tooltip(executedSQL)
-					if hovered {
-						copyBtn := ui.ButtonBase(c.Key("status-sql-copy")).Size(20, 20).Radius(t.Radius).
-							Center().Shrink(0).Label("Copy SQL").Tooltip("Copy SQL").
-							OnClick(func() {
-								services.WriteClipboard(executedSQL)
-								c.Toast("Executed SQL copied")
+		ui.Row(c).Grow(1).MinWidth(0).FillHeight().Gap(8).AlignItems(ui.Center).Children(func() {
+			if a.FooterStatus != nil {
+				a.FooterStatus(c)
+			}
+			if compactSQL != "" {
+				ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Children(func() {
+					sqlRow := ui.Row(c.Key("status-sql")).MaxWidthPercent(100).MinWidth(0).FillHeight().
+						Gap(4).AlignItems(ui.Center).Label("Executed SQL")
+					hovered := sqlRow.Hovered()
+					sqlRow.Children(func() {
+						ui.Text(c, compactSQL).FontSize(11).TextColor(p.StatusFg).
+							SingleLine().Shrink(1).MinWidth(0).Tooltip(executedSQL)
+						if hovered {
+							copyBtn := ui.ButtonBase(c.Key("status-sql-copy")).Size(20, 20).Radius(t.Radius).
+								Center().Shrink(0).Label("Copy SQL").Tooltip("Copy SQL").
+								OnClick(func() {
+									services.WriteClipboard(executedSQL)
+									c.Toast("Executed SQL copied")
+								})
+							col := p.StatusFg
+							if copyBtn.Pressed() {
+								copyBtn.Background(t.SurfacePressed)
+								col = t.Text
+							} else if copyBtn.Hovered() {
+								copyBtn.Background(t.SurfaceHover)
+								col = t.Text
+							}
+							copyBtn.Children(func() {
+								ui.Icon(c, lucide.IconCopy).FontSize(12).TextColor(col)
 							})
-						col := p.StatusFg
-						if copyBtn.Pressed() {
-							copyBtn.Background(t.SurfacePressed)
-							col = t.Text
-						} else if copyBtn.Hovered() {
-							copyBtn.Background(t.SurfaceHover)
-							col = t.Text
 						}
-						copyBtn.Children(func() {
-							ui.Icon(c, lucide.IconCopy).FontSize(12).TextColor(col)
-						})
-					}
+					})
 				})
-			})
-		} else {
-			ui.Box(c).Grow(1).MinWidth(0)
-		}
+			} else {
+				ui.Box(c).Grow(1).MinWidth(0)
+			}
+		})
 
 		if stats := tab.gridSelectionSummary(); stats != "" {
 			ui.Text(c, stats).FontSize(11).TextColor(p.StatusFg).SingleLine().Shrink(0)

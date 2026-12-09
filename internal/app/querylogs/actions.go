@@ -38,6 +38,14 @@ func (a *Module) Open() {
 	a.Refresh()
 }
 
+func (a *Module) Toggle() {
+	if a.State.Open {
+		a.State.Open = false
+		return
+	}
+	a.Open()
+}
+
 func (a *Module) Refresh() {
 	if a.DB == nil {
 		a.State.err = "database is not initialized"

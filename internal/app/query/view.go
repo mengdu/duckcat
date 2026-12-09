@@ -45,7 +45,9 @@ func (a *Module) queryTabView(c *ui.Context, tab *Tab) {
 		}
 		a.querySplitView(c, tab)
 		a.Results.StatusBarView(c, tab.ResultDocument(), func() {
-			iconbutton.Small(c.Key("query-logs"), "Query Logs", lucide.IconClock).Shrink(0).OnClick(a.OnOpenQueryLogs)
+			if a.QueryLogsButton != nil {
+				a.QueryLogsButton(c)
+			}
 			label, icon := "Switch to side-by-side layout", lucide.IconColumns
 			if tab.SideBySide {
 				label, icon = "Switch to stacked layout", lucide.IconRows

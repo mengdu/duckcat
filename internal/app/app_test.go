@@ -454,7 +454,7 @@ SELECT 2 AS id, 'beta' AS name, false AS flag, true AS flag;`
 		t.Fatal("expected Close Inspector button to close panel")
 	}
 
-	// Test SQL error handling & log-backed Query Logs modal.
+	// Test SQL error handling & log-backed Query Logs popover.
 	tab.Editor.Buffer.Set("SELECT * FROM missing_table_xyz;")
 	h.pump()
 	if err := h.tester.Click("Run"); err != nil {
@@ -477,7 +477,7 @@ SELECT 2 AS id, 'beta' AS name, false AS flag, true AS flag;`
 		return h.app.QueryLogs.State.Open && !h.app.QueryLogs.State.Loading && len(h.app.QueryLogs.State.Logs) >= 2
 	})
 	if !h.tester.HasText("Query Logs") || !h.tester.HasText("missing_table_xyz") {
-		t.Fatalf("expected Query Logs modal with missing_table_xyz, texts=%v", h.tester.Texts())
+		t.Fatalf("expected Query Logs popover with missing_table_xyz, texts=%v", h.tester.Texts())
 	}
 	// Newest log should be the error query.
 	if h.app.QueryLogs.State.Logs[0].Level != "error" || !strings.Contains(h.app.QueryLogs.State.Logs[0].SQL, "missing_table_xyz") {
@@ -510,12 +510,12 @@ SELECT 2 AS id, 'beta' AS name, false AS flag, true AS flag;`
 		t.Fatalf("expected error-only log, got %+v", h.app.QueryLogs.State.Logs[0])
 	}
 
-	if err := h.tester.Click("Close"); err != nil {
+	if err := h.tester.Click("Close Query Logs"); err != nil {
 		t.Fatalf("click Close Query Logs: %v", err)
 	}
 	h.pump()
 	if h.app.QueryLogs.State.Open {
-		t.Fatal("expected Query Logs modal closed")
+		t.Fatal("expected Query Logs popover closed")
 	}
 }
 
@@ -1525,12 +1525,12 @@ func TestSavedQueryContextMenu(t *testing.T) {
 	}
 }
 
-func TestModalWidths(t *testing.T) {
+func TestDialogAndPopoverWidths(t *testing.T) {
 	assertWidth := func(t *testing.T, tester *ui.Tester, label string, want float32) {
 		t.Helper()
 		r, ok := tester.Find(label)
 		if !ok {
-			t.Fatalf("missing modal %q", label)
+			t.Fatalf("missing panel %q", label)
 		}
 		if r.W != want {
 			t.Fatalf("%s width = %.1f, want %.1f", label, r.W, want)
@@ -1539,7 +1539,7 @@ func TestModalWidths(t *testing.T) {
 
 	h := newTestHarness(t, savedquery.Panel{Title: "WidthCheck", Database: "duckcat", Schema: "main", Content: "SELECT 1;"})
 
-	// 1. Query Logs modal -> 760
+	// 1. Query Logs uses a larger popover anchored above the footer button.
 	if err := h.tester.Click("Query Logs"); err != nil {
 		t.Fatalf("click Query Logs: %v", err)
 	}
@@ -1547,9 +1547,52 @@ func TestModalWidths(t *testing.T) {
 		return h.app.QueryLogs.State.Open && !h.app.QueryLogs.State.Loading
 	})
 	h.pump()
-	assertWidth(t, h.tester, "Query Logs dialog", modalsize.Wide)
-	h.app.QueryLogs.State.Open = false
+	assertWidth(t, h.tester, "Query Logs popover", 720)
+	panel, ok := h.tester.Find("Query Logs popover")
+	if !ok {
+		t.Fatal("missing Query Logs popover")
+	}
+	trigger, ok := h.tester.Find("Query Logs")
+	if !ok || panel.Y+panel.H > trigger.Y || panel.H != 560 {
+		t.Fatalf("expected tall popover above footer, panel=%+v trigger=%+v", panel, trigger)
+	}
+	if _, ok := h.tester.AccessByRole(ui.RolePopup, "Query Logs popover"); !ok {
+		t.Fatal("expected Query Logs to use popup accessibility role")
+	}
+	if err := h.tester.Click("Log Level"); err != nil {
+		t.Fatal(err)
+	}
 	h.pump()
+	h.tester.Key(0, ui.KeyEscape)
+	h.pump()
+	if !h.app.QueryLogs.State.Open {
+		t.Fatal("expected closing the level menu to keep Query Logs open")
+	}
+	if err := h.tester.Click("Query Logs"); err != nil {
+		t.Fatal(err)
+	}
+	h.pump()
+	if h.app.QueryLogs.State.Open {
+		t.Fatal("expected clicking trigger again to close Query Logs")
+	}
+	if err := h.tester.Click("Query Logs"); err != nil {
+		t.Fatal(err)
+	}
+	h.pump()
+	h.tester.Key(0, ui.KeyEscape)
+	h.pump()
+	if h.app.QueryLogs.State.Open {
+		t.Fatal("expected Escape to close Query Logs")
+	}
+	if err := h.tester.Click("Query Logs"); err != nil {
+		t.Fatal(err)
+	}
+	h.pump()
+	h.tester.ClickAt(300, 40)
+	h.pump()
+	if h.app.QueryLogs.State.Open {
+		t.Fatal("expected outside click to close Query Logs")
+	}
 
 	// 2. Attach Add & Edit -> 360; Attach Delete -> 320
 	h.app.Attach.OpenAdd()
@@ -1606,11 +1649,21 @@ func TestModalWidths(t *testing.T) {
 	h.app.Query.ClosingTabID = ""
 	h.pump()
 
-	// 6. Narrow window (400px wide) clamps Query Logs modal to 400 - 40 = 360.
+	// 6. Narrow windows leave room at the edges and stack the filters.
 	narrowTester := ui.NewTester(h.app.View, 400, 600)
 	h.app.QueryLogs.State.Open = true
 	narrowTester.Frame()
-	assertWidth(t, narrowTester, "Query Logs dialog", 360)
+	assertWidth(t, narrowTester, "Query Logs popover", 376)
+	narrowPanel, _ := narrowTester.Find("Query Logs popover")
+	if narrowPanel.X < 0 || narrowPanel.X+narrowPanel.W > 400 || narrowPanel.Y < 0 || narrowPanel.Y+narrowPanel.H > 600 {
+		t.Fatalf("popover extends outside narrow window: %+v", narrowPanel)
+	}
+	for _, label := range []string{"Log Level", "Search", "Close Query Logs"} {
+		control, ok := narrowTester.Find(label)
+		if !ok || control.X < narrowPanel.X || control.X+control.W > narrowPanel.X+narrowPanel.W || control.Y < narrowPanel.Y || control.Y+control.H > narrowPanel.Y+narrowPanel.H {
+			t.Fatalf("%s is outside narrow popover: %+v, panel=%+v", label, control, narrowPanel)
+		}
+	}
 }
 
 func TestCellInspectorDockedLayoutAndResize(t *testing.T) {
@@ -2115,7 +2168,10 @@ func TestWelcomeEmptyWorkspaceActions(t *testing.T) {
 	}
 	h.pump()
 	if !h.app.QueryLogs.State.Open {
-		t.Fatal("expected Query Logs to open queryLogs dialog")
+		t.Fatal("expected Query Logs to open queryLogs popover")
+	}
+	if _, ok := h.tester.AccessByRole(ui.RolePopup, "Query Logs popover"); !ok {
+		t.Fatal("expected welcome action to show Query Logs as a popover")
 	}
 	h.app.QueryLogs.State.Open = false
 	h.pump()

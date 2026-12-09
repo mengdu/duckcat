@@ -39,5 +39,4 @@ func (a *App) View(c *ui.Context) {
 	a.Query.CloseDialogView(c)
 	a.Query.SaveAsDialogView(c)
 	a.Query.RenameDialogView(c)
-	a.QueryLogs.View(c)
 }

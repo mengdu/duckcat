@@ -85,7 +85,7 @@ func (a *App) emptyWorkspaceView(c *ui.Context) {
 			key:     "query-logs",
 			label:   "Query Logs",
 			icon:    lucide.IconScrollText,
-			onClick: a.QueryLogs.Open,
+			onClick: a.QueryLogs.Toggle,
 		},
 		{
 			key:     "toggle-sidebar",
@@ -162,6 +162,9 @@ func (a *App) emptyWorkspaceView(c *ui.Context) {
 									welcomeKeycaps(c, p, active, item.keys...)
 								}
 							})
+							if item.key == "query-logs" {
+								a.QueryLogs.View(c, row)
+							}
 						}
 					})
 				})

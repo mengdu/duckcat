@@ -101,7 +101,7 @@ func (a *App) initModules() {
 	h.InvalidateSettings = a.Settings.InvalidateWindow
 	a.Query.EmptyView = a.emptyWorkspaceView
 	a.Query.OnActivated = a.QuickOpen.Remember
-	a.Query.OnOpenQueryLogs = a.QueryLogs.Open
+	a.Query.QueryLogsButton = a.QueryLogs.ButtonView
 	a.Query.OnCatalogChanged = func(database string) {
 		a.Catalog.Refresh()
 		if database != "" {

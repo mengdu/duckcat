@@ -92,7 +92,7 @@ type Module struct {
 	session          *sessionStore
 	EmptyView        func(*ui.Context)
 	OnActivated      func(string)
-	OnOpenQueryLogs  func()
+	QueryLogsButton  func(*ui.Context)
 	OnCatalogChanged func(string)
 }
 

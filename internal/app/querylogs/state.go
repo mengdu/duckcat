@@ -4,6 +4,8 @@ import (
 	"duckcat/internal/app/host"
 	"duckcat/internal/components/objectviewer"
 	"duckcat/internal/db"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type State struct {
@@ -12,9 +14,11 @@ type State struct {
 	Keyword string
 	Logs    []db.QueryLog
 	Loading bool
-	err     string
-	seq     uint64
-	viewer  objectviewer.State
+
+	err           string
+	seq           uint64
+	viewer        objectviewer.State
+	triggerHandle ui.Handle
 }
 
 type Module struct {

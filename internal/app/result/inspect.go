@@ -218,26 +218,30 @@ func (a *Module) syncCellInspectorWithSelection(tab *Document) {
 	if sel.TX != sel.BX || sel.TY != sel.BY {
 		return
 	}
+	origCol := tab.sourceCol(sel.TX)
+	if origCol < 0 || origCol >= len(tab.QueryResult.Fields) {
+		return
+	}
 	if !d.selInit {
 		d.lastSelRow = sel.TY
-		d.lastSelCol = sel.TX
+		d.lastSelCol = origCol
 		d.selInit = true
 		return
 	}
-	if sel.TY == d.lastSelRow && sel.TX == d.lastSelCol {
+	if sel.TY == d.lastSelRow && origCol == d.lastSelCol {
 		return
 	}
-	if sel.TY < 0 || sel.TY >= len(tab.Rows) || sel.TX < 0 || sel.TX >= len(tab.QueryResult.Fields) {
+	if sel.TY < 0 || sel.TY >= len(tab.Rows) {
 		return
 	}
 	origRow := tab.Rows[sel.TY]
 	var val any
-	if origRow >= 0 && origRow < len(tab.QueryResult.Data) && sel.TX < len(tab.QueryResult.Data[origRow]) {
-		val = tab.QueryResult.Data[origRow][sel.TX]
+	if origRow >= 0 && origRow < len(tab.QueryResult.Data) && origCol < len(tab.QueryResult.Data[origRow]) {
+		val = tab.QueryResult.Data[origRow][origCol]
 	}
-	a.OpenInspector(tab.ID, sel.TY, sel.TX, origRow, tab.QueryResult.Fields[sel.TX], val)
+	a.OpenInspector(tab.ID, sel.TY, origCol, origRow, tab.QueryResult.Fields[origCol], val)
 	a.Inspector.lastSelRow = sel.TY
-	a.Inspector.lastSelCol = sel.TX
+	a.Inspector.lastSelCol = origCol
 	a.Inspector.selInit = true
 }
 

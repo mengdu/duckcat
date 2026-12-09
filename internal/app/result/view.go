@@ -16,6 +16,7 @@ import (
 
 func (a *Module) View(c *ui.Context, tab *Document) {
 	tab.ensureResultRows()
+	tab.ensureVisibleColumns()
 	hasTable := tab.QueryResult != nil && len(tab.QueryResult.Fields) > 0 && tab.QueryError == ""
 	if hasTable && tab.Find.Open {
 		a.syncResultFind(tab)
@@ -93,6 +94,8 @@ func (a *Module) resultHeaderView(c *ui.Context, tab *Document) {
 		ui.Box(c).Grow(1).MinWidth(0)
 
 		if tab.QueryResult != nil && len(tab.QueryResult.Fields) > 0 && tab.QueryError == "" {
+			a.columnsMenuButton(c, tab)
+
 			findBtn := ui.ButtonBase(c).Size(22, 20).Radius(t.Radius).Center().
 				Tooltip("Find in Results (⌘F)").Label("Find in Results").
 				OnClick(func() { a.OpenFind(tab, "") })
@@ -282,15 +285,16 @@ func (tab *State) gridSelectionSummary() string {
 	if res == nil || len(res.Fields) == 0 || tab.ViewMode != 0 || !tab.Grid.HasSelection {
 		return ""
 	}
+	tab.ensureVisibleColumns()
 	sel := tab.Grid.Selection
-	if sel.TY < 0 || sel.BY >= len(tab.Rows) || sel.TX < 0 || sel.BX >= len(res.Fields) {
+	if sel.TY < 0 || sel.BY >= len(tab.Rows) || sel.TX < 0 || sel.BX >= len(tab.visibleCols) {
 		return ""
 	}
 	numRows := sel.BY - sel.TY + 1
 	numCols := sel.BX - sel.TX + 1
 	if numRows == 1 && numCols == 1 {
 		origRow := tab.Rows[sel.TY]
-		colIdx := sel.TX
+		colIdx := tab.visibleCols[sel.TX]
 		return fmt.Sprintf("Row %d · %s (%s)", origRow+1, res.Fields[colIdx].Name, res.Fields[colIdx].Type)
 	}
 
@@ -298,7 +302,8 @@ func (tab *State) gridSelectionSummary() string {
 	var sum float64
 	for r := sel.TY; r <= sel.BY; r++ {
 		origRow := tab.Rows[r]
-		for colIdx := sel.TX; colIdx <= sel.BX; colIdx++ {
+		for dispCol := sel.TX; dispCol <= sel.BX; dispCol++ {
+			colIdx := tab.visibleCols[dispCol]
 			if origRow < len(res.Data) && colIdx < len(res.Data[origRow]) {
 				if v, ok := db.NumericValue(res.Data[origRow][colIdx]); ok {
 					sum += v

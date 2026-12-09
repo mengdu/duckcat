@@ -50,6 +50,7 @@ func (a *Module) RunQuery(tab *Tab, runAll bool) {
 	tab.queryStartedAt = time.Now()
 	tab.QueryError = ""
 	tab.QueryErrorSQL = ""
+	tab.CloseColumnPicker()
 	a.Invalidate()
 
 	params := db.QueryParams{
@@ -78,6 +79,7 @@ func (a *Module) RunQuery(tab *Tab, runAll bool) {
 				}
 				t.QueryError = errStr
 				t.QueryErrorSQL = sql
+				t.ResetColumnVisibility()
 				a.Results.CloseInspectorFor(t.ID)
 			} else {
 				t.SetResult(res)

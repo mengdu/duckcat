@@ -169,6 +169,7 @@ func buildResultMatcher(query string, caseSensitive, wholeWord, useRegex bool) (
 
 func computeResultMatches(
 	fields []db.Field,
+	visibleCols []int,
 	data [][]any,
 	displayRows []int,
 	matchFn func(string) bool,
@@ -176,7 +177,7 @@ func computeResultMatches(
 	scope datagrid.SelectionRange,
 ) resultMatchSnapshot {
 	var snap resultMatchSnapshot
-	numCols := len(fields)
+	numCols := len(visibleCols)
 	numRows := len(displayRows)
 	if numCols == 0 {
 		return snap
@@ -202,7 +203,11 @@ func computeResultMatches(
 
 	if checkHeaders {
 		for col := colLo; col <= colHi; col++ {
-			if matchFn(fields[col].Name) {
+			origCol := visibleCols[col]
+			if origCol < 0 || origCol >= len(fields) {
+				continue
+			}
+			if matchFn(fields[origCol].Name) {
 				if snap.headerSet == nil {
 					snap.headerSet = make(map[int]struct{})
 				}
@@ -243,11 +248,15 @@ func computeResultMatches(
 			rowVals = data[origRow]
 		}
 		for col := colLo; col <= colHi; col++ {
-			var val any
-			if col < len(rowVals) {
-				val = rowVals[col]
+			origCol := visibleCols[col]
+			if origCol < 0 || origCol >= len(fields) {
+				continue
 			}
-			txt := db.FormatDisplayCell(val, fields[col].Type)
+			var val any
+			if origCol < len(rowVals) {
+				val = rowVals[origCol]
+			}
+			txt := db.FormatDisplayCell(val, fields[origCol].Type)
 			if matchFn(txt) {
 				if snap.cellSet == nil {
 					snap.cellSet = make(map[uint64]struct{})
@@ -275,17 +284,19 @@ func (a *Module) OpenFind(tab *Document, initialQuery string) {
 	hasInitialQuery := initialQuery != ""
 	if !hasInitialQuery && tab.ViewMode == 0 && tab.Grid.HasSelection {
 		tab.ensureResultRows()
+		tab.ensureVisibleColumns()
 		sel := tab.Grid.Selection
 		res := tab.QueryResult
+		origCol := tab.sourceCol(sel.TX)
 		if res != nil && sel.TX == sel.BX && sel.TY == sel.BY &&
-			sel.TY >= 0 && sel.TY < len(tab.Rows) && sel.TX >= 0 && sel.TX < len(res.Fields) {
+			sel.TY >= 0 && sel.TY < len(tab.Rows) && origCol >= 0 && origCol < len(res.Fields) {
 			row := tab.Rows[sel.TY]
 			if row >= 0 && row < len(res.Data) {
 				var value any
-				if sel.TX < len(res.Data[row]) {
-					value = res.Data[row][sel.TX]
+				if origCol < len(res.Data[row]) {
+					value = res.Data[row][origCol]
 				}
-				initialQuery = db.FormatDisplayCell(value, res.Fields[sel.TX].Type)
+				initialQuery = db.FormatDisplayCell(value, res.Fields[origCol].Type)
 				hasInitialQuery = true
 			}
 		}
@@ -318,6 +329,7 @@ func (a *Module) syncResultFind(tab *Document) bool {
 		return false
 	}
 	tab.ensureResultRows()
+	tab.ensureVisibleColumns()
 	f := &tab.Find
 	res := tab.QueryResult
 	if res == nil || len(res.Fields) == 0 {
@@ -337,8 +349,9 @@ func (a *Module) syncResultFind(tab *Document) bool {
 	}
 
 	useScope := f.inSelection && f.hasScope
-	key := fmt.Sprintf("%d|%d|%d|%q|%v|%v|%v|%v|%d,%d,%d,%d",
+	key := fmt.Sprintf("%d|%d|%d|%d|%q|%v|%v|%v|%v|%d,%d,%d,%d",
 		tab.Sequence,
+		tab.colVisSeq,
 		tab.appliedSort.Col,
 		tab.appliedSort.Dir,
 		f.Query,
@@ -371,9 +384,9 @@ func (a *Module) syncResultFind(tab *Document) bool {
 		return true
 	}
 
-	totalCells := len(tab.Rows) * len(res.Fields)
+	totalCells := len(tab.Rows) * len(tab.visibleCols)
 	if totalCells <= resultFindAsyncThreshold || (a.MainWindow == nil && a.DispatchOverride == nil) {
-		snap := computeResultMatches(res.Fields, res.Data, tab.Rows, matchFn, useScope, f.selectionScope)
+		snap := computeResultMatches(res.Fields, tab.visibleCols, res.Data, tab.Rows, matchFn, useScope, f.selectionScope)
 		f.applySnapshot(snap)
 		a.jumpToResultMatch(tab)
 		return true
@@ -386,6 +399,7 @@ func (a *Module) syncResultFind(tab *Document) bool {
 	tabID := tab.ID
 	resSeq := tab.Sequence
 	fields := slices.Clone(res.Fields)
+	visibleCols := slices.Clone(tab.visibleCols)
 	data := res.Data
 	rows := slices.Clone(tab.Rows)
 	scope := f.selectionScope
@@ -393,7 +407,7 @@ func (a *Module) syncResultFind(tab *Document) bool {
 	a.Invalidate()
 
 	go func() {
-		snap := computeResultMatches(fields, data, rows, matchFn, useScope, scope)
+		snap := computeResultMatches(fields, visibleCols, data, rows, matchFn, useScope, scope)
 		a.DispatchFor(window, func() {
 			// Resolve current state after the worker finishes: the tab may have
 			// closed, or the user may have changed the result or search options.

@@ -135,6 +135,44 @@ func (s *State) ResetWidths(cols []ColumnDef) {
 	s.syncViewport()
 }
 
+// ColumnWidth returns the current content width of display column col.
+func (s *State) ColumnWidth(col int) (float32, bool) {
+	if col < 0 || col >= len(s.colWidths) {
+		return 0, false
+	}
+	return s.colWidths[col], true
+}
+
+// SetColumnWidths replaces the display column widths and updates grid geometry.
+func (s *State) SetColumnWidths(widths []float32) {
+	s.colWidths = make([]float32, len(widths))
+	for i, w := range widths {
+		if w < minColWidth {
+			w = 80
+		}
+		s.colWidths[i] = w
+	}
+	s.colCount = len(widths)
+	s.hover.colResizer = -1
+	if s.ctx.col >= s.colCount {
+		s.ctx = ctxTarget{}
+	}
+	if s.HasSelection {
+		if s.rowCount == 0 || s.colCount == 0 {
+			s.ClearSelection()
+		} else {
+			s.Selection.TX = clampInt(s.Selection.TX, 0, s.colCount-1)
+			s.Selection.BX = clampInt(s.Selection.BX, s.Selection.TX, s.colCount-1)
+			s.Selection.TY = clampInt(s.Selection.TY, 0, s.rowCount-1)
+			s.Selection.BY = clampInt(s.Selection.BY, s.Selection.TY, s.rowCount-1)
+			s.Anchor.Col = clampInt(s.Anchor.Col, 0, s.colCount-1)
+			s.Anchor.Row = clampInt(s.Anchor.Row, 0, s.rowCount-1)
+		}
+	}
+	s.recomputeOffsets()
+	s.syncViewport()
+}
+
 // SyncGeometry synchronizes State dimensions with the current Config.
 func (s *State) SyncGeometry(cfg Config) {
 	bw := cfg.BorderWidth

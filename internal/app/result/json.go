@@ -10,12 +10,13 @@ import (
 
 func (tab *State) ensureJSONViewer() {
 	tab.ensureResultRows()
+	tab.ensureVisibleColumns()
 	res := tab.QueryResult
 	if res == nil {
 		return
 	}
 
-	key := fmt.Sprintf("%d|%d|%d", tab.Sequence, tab.appliedSort.Col, tab.appliedSort.Dir)
+	key := fmt.Sprintf("%d|%d|%d|%d", tab.Sequence, tab.colVisSeq, tab.appliedSort.Col, tab.appliedSort.Dir)
 	if tab.jsonCacheKey == key {
 		return
 	}
@@ -27,6 +28,10 @@ func (a *Module) resultJSONView(c *ui.Context, tab *Document) {
 	tab.ensureJSONViewer()
 	res := tab.QueryResult
 	if res == nil {
+		return
+	}
+	if len(tab.visibleCols) == 0 {
+		a.resultNoVisibleColumnsView(c, tab)
 		return
 	}
 	t := c.Theme()
@@ -60,7 +65,7 @@ func (a *Module) resultJSONView(c *ui.Context, tab *Document) {
 			if origRow >= 0 && origRow < len(res.Data) {
 				row = res.Data[origRow]
 			}
-			return strconv.Itoa(i + 1), buildRowObjectForViewer(res.Fields, row)
+			return strconv.Itoa(i + 1), buildRowObjectForViewer(res.Fields, row, tab.visibleCols)
 		},
 		OnCopy: func(_ *objectviewer.Node, _ string) {
 			c.Toast("Copied to clipboard")

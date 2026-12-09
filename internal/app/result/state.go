@@ -25,6 +25,13 @@ type State struct {
 	appliedResultSeq   uint64
 	Rows               []int
 	Columns            []datagrid.ColumnDef
+	hiddenCols         []bool
+	visibleCols        []int
+	visibleGridCols    []datagrid.ColumnDef
+	savedColWidths     []float32
+	colVisSeq          uint64
+	colPickerOpen      bool
+	colPickerHandle    ui.Handle
 	renderers          []columnRender
 	badgeColors        map[int]*badgeColors
 	receivedAt         time.Time

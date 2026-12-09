@@ -125,9 +125,14 @@ const GridHeaderHeight float32 = 25
 
 func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 	tab.ensureResultRows()
+	tab.ensureVisibleColumns()
 	a.syncProgressMax(tab)
 	res := tab.QueryResult
 	if res == nil || len(tab.Columns) == 0 {
+		return
+	}
+	if len(tab.visibleGridCols) == 0 {
+		a.resultNoVisibleColumnsView(c, tab)
 		return
 	}
 
@@ -135,32 +140,49 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 	services := c.Services()
 	gridPal := a.CurrentPalette().GridPalette()
 
+	gridSort := datagrid.SortState{}
+	if tab.Sort.Dir != datagrid.SortNone {
+		if dispCol := tab.displayColOf(tab.Sort.Col); dispCol >= 0 {
+			gridSort = datagrid.SortState{Col: dispCol, Dir: tab.Sort.Dir}
+		}
+	}
+
 	datagrid.View(c, &tab.Grid, datagrid.Config{
 		RowCount:         len(tab.Rows),
-		Columns:          tab.Columns,
+		Columns:          tab.visibleGridCols,
 		BorderWidth:      a.BorderWidth(),
 		HeaderHeight:     GridHeaderHeight,
 		DefaultRowHeight: tab.renderedRowHeight(),
 		ColumnResize:     true,
 		RowResize:        true,
-		Sort:             tab.Sort,
+		Sort:             gridSort,
 		Palette:          &gridPal,
 		MatchAt:          tab.resultMatchAt,
-		CellBackground:   func(row, col int) (ui.Color, bool) { return tab.columnBackground(row, col, t.Dark) },
-		RenderCell: func(c *ui.Context, row, col int) {
-			origRow := tab.Rows[row]
-			field := res.Fields[col]
-			var val any
-			if origRow < len(res.Data) && col < len(res.Data[origRow]) {
-				val = res.Data[origRow][col]
+		CellBackground: func(row, col int) (ui.Color, bool) {
+			origCol := tab.sourceCol(col)
+			if origCol < 0 {
+				return ui.Color{}, false
 			}
-			if a.renderTypedCell(c, tab, row, col, val) {
+			return tab.columnBackground(row, origCol, t.Dark)
+		},
+		RenderCell: func(c *ui.Context, row, col int) {
+			origCol := tab.sourceCol(col)
+			if origCol < 0 || origCol >= len(res.Fields) {
+				return
+			}
+			origRow := tab.Rows[row]
+			field := res.Fields[origCol]
+			var val any
+			if origRow < len(res.Data) && origCol < len(res.Data[origRow]) {
+				val = res.Data[origRow][origCol]
+			}
+			if a.renderTypedCell(c, tab, row, origCol, val) {
 				return
 			}
 			text := db.FormatDisplayCell(val, field.Type)
 			txt := ui.Text(c, text).FontSize(12).SingleLine()
-			if col < len(tab.renderers) && tab.renderers[col].Kind == renderFont {
-				txt.Font(tab.renderers[col].Font)
+			if origCol < len(tab.renderers) && tab.renderers[origCol].Kind == renderFont {
+				txt.Font(tab.renderers[origCol].Font)
 			}
 
 			base := db.BaseType(field.Type)
@@ -178,27 +200,34 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 					txt.TextColor(t.TextMuted)
 				}
 			}
-			if col < len(tab.renderers) {
-				rule := tab.renderers[col]
+			if origCol < len(tab.renderers) {
+				rule := tab.renderers[origCol]
 				if rule.Kind == renderBG && rule.HasColor && rule.Color.A > 0 {
 					txt.TextColor(backgroundTextColor(rule.Color.Over(gridPal.CellBg)))
 				}
 			}
 		},
 		OnSort: func(col int) {
-			toggleGridSort(tab.State, col)
+			if origCol := tab.sourceCol(col); origCol >= 0 {
+				toggleGridSort(tab.State, origCol)
+			}
 		},
-		OnCellClick: func(row, col int) { a.activateTypedCell(c, tab, row, col) },
+		OnCellClick: func(row, col int) {
+			if origCol := tab.sourceCol(col); origCol >= 0 {
+				a.activateTypedCell(c, tab, row, origCol)
+			}
+		},
 		OnCellDoubleClick: func(row, col int) {
-			if row < 0 || row >= len(tab.Rows) || col < 0 || col >= len(res.Fields) {
+			origCol := tab.sourceCol(col)
+			if row < 0 || row >= len(tab.Rows) || origCol < 0 || origCol >= len(res.Fields) {
 				return
 			}
 			origRow := tab.Rows[row]
 			var val any
-			if origRow < len(res.Data) && col < len(res.Data[origRow]) {
-				val = res.Data[origRow][col]
+			if origRow < len(res.Data) && origCol < len(res.Data[origRow]) {
+				val = res.Data[origRow][origCol]
 			}
-			a.OpenInspector(tab.ID, row, col, origRow, res.Fields[col], val)
+			a.OpenInspector(tab.ID, row, origCol, origRow, res.Fields[origCol], val)
 		},
 		OnCopy: func() {
 			a.copyGridSelectionTSV(c, tab)
@@ -218,15 +247,16 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 			return false
 		},
 		OnHeaderMenu: func(m *ui.Menu, col int) {
-			if col < 0 || col >= len(res.Fields) {
+			origCol := tab.sourceCol(col)
+			if origCol < 0 || origCol >= len(res.Fields) {
 				return
 			}
-			field := res.Fields[col]
+			field := res.Fields[origCol]
 			if m.Item("Sort Descending").Chosen() {
-				tab.Sort = datagrid.SortState{Col: col, Dir: datagrid.SortDesc}
+				tab.Sort = datagrid.SortState{Col: origCol, Dir: datagrid.SortDesc}
 			}
 			if m.Item("Sort Ascending").Chosen() {
-				tab.Sort = datagrid.SortState{Col: col, Dir: datagrid.SortAsc}
+				tab.Sort = datagrid.SortState{Col: origCol, Dir: datagrid.SortAsc}
 			}
 			if m.Item("Clear Sort").Disabled(tab.Sort.Dir == datagrid.SortNone).Chosen() {
 				tab.Sort = datagrid.SortState{}
@@ -236,19 +266,24 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 				services.WriteClipboard(field.Name)
 				c.Toast("Column name copied")
 			}
+			if m.Item("Hide Column").Chosen() {
+				tab.SetColumnVisible(origCol, false)
+			}
 			if m.Item("Reset Column Widths").Chosen() {
-				tab.Grid.ResetWidths(tab.Columns)
+				tab.savedColWidths = nil
+				tab.Grid.ResetWidths(tab.visibleGridCols)
 			}
 		},
 		OnCellMenu: func(m *ui.Menu, row, col int) {
-			if row < 0 || row >= len(tab.Rows) || col < 0 || col >= len(res.Fields) {
+			origCol := tab.sourceCol(col)
+			if row < 0 || row >= len(tab.Rows) || origCol < 0 || origCol >= len(res.Fields) {
 				return
 			}
 			origRow := tab.Rows[row]
-			field := res.Fields[col]
+			field := res.Fields[origCol]
 			var val any
-			if origRow < len(res.Data) && col < len(res.Data[origRow]) {
-				val = res.Data[origRow][col]
+			if origRow < len(res.Data) && origCol < len(res.Data[origRow]) {
+				val = res.Data[origRow][origCol]
 			}
 			if m.Item("Copy Value").Shortcut(ui.Cmd, ui.KeyC).Chosen() {
 				services.WriteClipboard(db.FormatExportValue(val, field.Type))
@@ -276,7 +311,7 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 			}
 			m.Separator()
 			if m.Item("Inspect Value…").Chosen() {
-				a.OpenInspector(tab.ID, row, col, origRow, field, val)
+				a.OpenInspector(tab.ID, row, origCol, origRow, field, val)
 			}
 			if m.Item("Find Value…").Chosen() {
 				a.OpenFind(tab, db.FormatDisplayCell(val, field.Type))

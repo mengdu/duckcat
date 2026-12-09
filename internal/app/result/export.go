@@ -66,12 +66,13 @@ func (a *Module) exportMenuButton(c *ui.Context, tab *Document) {
 
 func (a *Module) copyGridSelectionTSV(c *ui.Context, tab *Document) {
 	tab.ensureResultRows()
+	tab.ensureVisibleColumns()
 	res := tab.QueryResult
 	if res == nil || len(res.Fields) == 0 || !tab.Grid.HasSelection {
 		return
 	}
 	sel := tab.Grid.Selection
-	if sel.TY < 0 || sel.BY >= len(tab.Rows) || sel.TX < 0 || sel.BX >= len(res.Fields) {
+	if sel.TY < 0 || sel.BY >= len(tab.Rows) || sel.TX < 0 || sel.BX >= len(tab.visibleCols) {
 		return
 	}
 	services := c.Services()
@@ -79,7 +80,7 @@ func (a *Module) copyGridSelectionTSV(c *ui.Context, tab *Document) {
 	numCols := sel.BX - sel.TX + 1
 	if numRows == 1 && numCols == 1 {
 		origRow := tab.Rows[sel.TY]
-		colIdx := sel.TX
+		colIdx := tab.visibleCols[sel.TX]
 		var val any
 		if origRow < len(res.Data) && colIdx < len(res.Data[origRow]) {
 			val = res.Data[origRow][colIdx]
@@ -94,7 +95,7 @@ func (a *Module) copyGridSelectionTSV(c *ui.Context, tab *Document) {
 		origRow := tab.Rows[r]
 		cells := make([]string, numCols)
 		for i := range numCols {
-			colIdx := sel.TX + i
+			colIdx := tab.visibleCols[sel.TX+i]
 			if origRow < len(res.Data) && colIdx < len(res.Data[origRow]) {
 				cells[i] = db.FormatExportValue(res.Data[origRow][colIdx], res.Fields[colIdx].Type)
 			} else {
@@ -111,12 +112,13 @@ func (a *Module) copyGridSelectionTSV(c *ui.Context, tab *Document) {
 // represent NULL as an empty field. The writer quotes delimiters and newlines.
 func (a *Module) copyGridSelectionDelimited(c *ui.Context, tab *Document, delimiter rune) {
 	tab.ensureResultRows()
+	tab.ensureVisibleColumns()
 	result := tab.QueryResult
 	if result == nil || !tab.Grid.HasSelection {
 		return
 	}
 	selection := tab.Grid.Selection
-	if selection.TX < 0 || selection.BX >= len(result.Fields) || selection.TX > selection.BX || selection.TY < 0 || selection.BY >= len(tab.Rows) || selection.TY > selection.BY {
+	if selection.TX < 0 || selection.BX >= len(tab.visibleCols) || selection.TX > selection.BX || selection.TY < 0 || selection.BY >= len(tab.Rows) || selection.TY > selection.BY {
 		return
 	}
 	var buffer bytes.Buffer
@@ -124,7 +126,8 @@ func (a *Module) copyGridSelectionDelimited(c *ui.Context, tab *Document, delimi
 	writer.Comma = delimiter
 	header := make([]string, selection.BX-selection.TX+1)
 	for i := range header {
-		header[i] = result.Fields[selection.TX+i].Name
+		col := tab.visibleCols[selection.TX+i]
+		header[i] = result.Fields[col].Name
 	}
 	if err := writer.Write(header); err != nil {
 		c.Toast("Selection copy failed: " + err.Error())
@@ -134,7 +137,7 @@ func (a *Module) copyGridSelectionDelimited(c *ui.Context, tab *Document, delimi
 		original := tab.Rows[row]
 		record := make([]string, len(header))
 		for i := range record {
-			col := selection.TX + i
+			col := tab.visibleCols[selection.TX+i]
 			if original >= 0 && original < len(result.Data) && col < len(result.Data[original]) && result.Data[original][col] != nil {
 				record[i] = db.FormatExportValue(result.Data[original][col], result.Fields[col].Type)
 			}

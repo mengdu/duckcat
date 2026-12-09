@@ -155,7 +155,10 @@ func parseColumnRender(name string) columnRender {
 
 func (s *State) renderedRowHeight() float32 {
 	height := float32(24)
-	for _, rule := range s.renderers {
+	for i, rule := range s.renderers {
+		if i < len(s.hiddenCols) && s.hiddenCols[i] {
+			continue
+		}
 		height = max(height, rule.Height+8)
 	}
 	return height

@@ -118,18 +118,22 @@ func sliceElementType(dbType string) string {
 	return ""
 }
 
-func buildRowObjectForViewer(fields []db.Field, row []any) objectviewer.OrderedObject {
-	entries := make([]objectviewer.Entry, 0, len(fields))
-	seen := make(map[string]bool, len(fields))
-	for i, f := range fields {
+func buildRowObjectForViewer(fields []db.Field, row []any, visibleCols []int) objectviewer.OrderedObject {
+	entries := make([]objectviewer.Entry, 0, len(visibleCols))
+	seen := make(map[string]bool, len(visibleCols))
+	for _, origCol := range visibleCols {
+		if origCol < 0 || origCol >= len(fields) {
+			continue
+		}
+		f := fields[origCol]
 		key := f.Name
 		if seen[key] {
-			key = fmt.Sprintf("%s_%d", f.Name, i+1)
+			key = fmt.Sprintf("%s_%d", f.Name, origCol+1)
 		}
 		seen[key] = true
 		var v any
-		if i < len(row) {
-			v = row[i]
+		if origCol < len(row) {
+			v = row[origCol]
 		}
 		entries = append(entries, objectviewer.Entry{
 			Key:   key,

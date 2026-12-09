@@ -16,6 +16,11 @@ func (s *State) SetResult(value *db.QueryResult) {
 	s.Sort = datagrid.SortState{}
 	s.Find.resetResults()
 	s.Columns = buildGridColumns(value)
+	s.hiddenCols = nil
+	s.savedColWidths = nil
+	s.colPickerOpen = false
+	s.colVisSeq++
+	s.rebuildVisibleSlices()
 	s.renderers = nil
 	s.badgeColors = nil
 	s.progressMaxReady, s.progressMaxLoading = false, false
@@ -28,7 +33,7 @@ func (s *State) SetResult(value *db.QueryResult) {
 	if value != nil {
 		count = len(value.Data)
 	}
-	s.Grid.Reset(count, s.Columns)
+	s.Grid.Reset(count, s.visibleGridCols)
 	s.ensureResultRows()
 }
 
@@ -38,6 +43,9 @@ func (s *State) Clear() {
 	s.QueryError, s.QueryErrorSQL = "", ""
 	s.Find.clear()
 	s.Rows, s.Columns = nil, nil
+	s.hiddenCols, s.visibleCols, s.visibleGridCols, s.savedColWidths = nil, nil, nil, nil
+	s.colPickerOpen = false
+	s.colVisSeq++
 	s.renderers = nil
 	s.badgeColors = nil
 	s.progressMaxReady, s.progressMaxLoading = false, false

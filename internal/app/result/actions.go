@@ -4,6 +4,8 @@ import (
 	"duckcat/internal/components/datagrid"
 	"duckcat/internal/db"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // SetResult invalidates caches derived from the previous result while preserving
@@ -17,8 +19,13 @@ func (s *State) SetResult(value *db.QueryResult) {
 	s.Find.resetResults()
 	s.Columns = buildGridColumns(value)
 	s.hiddenCols = nil
+	s.colOrder = nil
+	s.dispColByOrig = nil
 	s.savedColWidths = nil
 	s.colPickerOpen = false
+	s.colPickerQuery = ""
+	s.colPickerFocusReq = false
+	s.colPickerList = ui.ListState{}
 	s.colVisSeq++
 	s.rebuildVisibleSlices()
 	s.renderers = nil
@@ -43,8 +50,11 @@ func (s *State) Clear() {
 	s.QueryError, s.QueryErrorSQL = "", ""
 	s.Find.clear()
 	s.Rows, s.Columns = nil, nil
-	s.hiddenCols, s.visibleCols, s.visibleGridCols, s.savedColWidths = nil, nil, nil, nil
+	s.hiddenCols, s.colOrder, s.dispColByOrig, s.visibleCols, s.visibleGridCols, s.savedColWidths = nil, nil, nil, nil, nil, nil
 	s.colPickerOpen = false
+	s.colPickerQuery = ""
+	s.colPickerFocusReq = false
+	s.colPickerList = ui.ListState{}
 	s.colVisSeq++
 	s.renderers = nil
 	s.badgeColors = nil

@@ -26,12 +26,17 @@ type State struct {
 	Rows               []int
 	Columns            []datagrid.ColumnDef
 	hiddenCols         []bool
+	colOrder           []int
+	dispColByOrig      []int
 	visibleCols        []int
 	visibleGridCols    []datagrid.ColumnDef
 	savedColWidths     []float32
 	colVisSeq          uint64
 	colPickerOpen      bool
+	colPickerQuery     string
+	colPickerFocusReq  bool
 	colPickerHandle    ui.Handle
+	colPickerList      ui.ListState
 	renderers          []columnRender
 	badgeColors        map[int]*badgeColors
 	receivedAt         time.Time

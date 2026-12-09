@@ -5,12 +5,16 @@ import (
 	"duckcat/internal/components/datagrid"
 	"duckcat/internal/db"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -89,14 +93,14 @@ func TestColumnsDropdownToggleKeepOpenAndHide(t *testing.T) {
 	tt.Frame()
 
 	for _, name := range []string{"id", "name", "score"} {
-		item, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, name)
+		item, ok := tt.AccessByRole(ui.RoleCheckBox, name)
 		if !ok || !item.Checked {
-			t.Fatalf("expected %q menu checkbox checked initially, ok=%v item=%+v", name, ok, item)
+			t.Fatalf("expected %q checkbox checked initially, ok=%v item=%+v", name, ok, item)
 		}
 	}
 
 	// Click "name" in dropdown: should uncheck and keep dropdown open.
-	nameItem, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "name")
+	nameItem, ok := tt.AccessByRole(ui.RoleCheckBox, "name")
 	if !ok {
 		t.Fatal("missing name checkbox item")
 	}
@@ -106,7 +110,7 @@ func TestColumnsDropdownToggleKeepOpenAndHide(t *testing.T) {
 	if !doc.colPickerOpen {
 		t.Fatal("expected dropdown to stay open after toggling a column")
 	}
-	nameItem, ok = tt.AccessByRole(ui.RoleMenuItemCheckBox, "name")
+	nameItem, ok = tt.AccessByRole(ui.RoleCheckBox, "name")
 	if !ok || nameItem.Checked {
 		t.Fatalf("expected name checkbox unchecked after click, ok=%v item=%+v", ok, nameItem)
 	}
@@ -148,19 +152,19 @@ func TestColumnsDropdownRenderedNamesDuplicatesAndEmptyName(t *testing.T) {
 	}
 	tt.Frame()
 
-	if _, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "Name"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "Name"); !ok {
 		t.Fatal("expected stripped column name 'Name' in dropdown")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "Name:font(monospace)"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "Name:font(monospace)"); ok {
 		t.Fatal("did not expect raw suffix in dropdown label")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "Column 4"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "Column 4"); !ok {
 		t.Fatal("expected empty field name to fall back to 'Column 4'")
 	}
 
 	var dupItems []ui.AccessInfo
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleMenuItemCheckBox && info.Name == "dup" {
+		if info.Role == ui.RoleCheckBox && info.Name == "dup" {
 			dupItems = append(dupItems, info)
 		}
 	}
@@ -194,7 +198,7 @@ func TestColumnsHideAllAndShowAllGridAndJSON(t *testing.T) {
 	}
 	tt.Frame()
 
-	showAll, ok := tt.AccessByRole(ui.RoleMenuItem, "Show All")
+	showAll, ok := tt.AccessByRole(ui.RoleButton, "Show All")
 	if !ok || !showAll.Disabled {
 		t.Fatalf("expected Show All disabled when all columns visible, ok=%v item=%+v", ok, showAll)
 	}
@@ -564,14 +568,20 @@ func TestColumnsDropdownHeaderPinnedOnScroll(t *testing.T) {
 
 			showBefore := mustFindRect(t, tt, "Show All")
 			hideBefore := mustFindRect(t, tt, "Hide All")
-			firstItem, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "col_00")
+			searchBefore := mustFindRect(t, tt, "Search columns")
+			countBefore := mustFindRect(t, tt, "25/25")
+			firstItem, ok := tt.AccessByRole(ui.RoleCheckBox, "col_00")
 			if !ok {
 				t.Fatal("missing col_00 checkbox item")
 			}
 			firstYBefore := firstItem.Bounds.Y
+			col03Before, ok := tt.AccessByRole(ui.RoleCheckBox, "col_03")
+			if !ok {
+				t.Fatal("missing col_03 checkbox item")
+			}
 
 			// Verify wider column name stretches cleanly without collapsing.
-			wideItem, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "minimum_deposit_amount")
+			wideItem, ok := tt.AccessByRole(ui.RoleCheckBox, "minimum_deposit_amount")
 			if !ok || wideItem.Bounds.W < 180 {
 				t.Fatalf("expected minimum_deposit_amount row width >= 180, ok=%v item=%+v", ok, wideItem)
 			}
@@ -580,22 +590,26 @@ func TestColumnsDropdownHeaderPinnedOnScroll(t *testing.T) {
 			cx := firstItem.Bounds.X + firstItem.Bounds.W/2
 			cy := firstItem.Bounds.Y + firstItem.Bounds.H/2
 			tt.Move(cx, cy)
-			tt.Wheel(cx, cy, 0, 260)
+			tt.Wheel(cx, cy, 0, 120)
 			tt.Advance(200 * time.Millisecond)
 			tt.Frame()
 
 			showAfterWheel := mustFindRect(t, tt, "Show All")
 			hideAfterWheel := mustFindRect(t, tt, "Hide All")
-			if showAfterWheel.Y != showBefore.Y || hideAfterWheel.Y != hideBefore.Y {
-				t.Fatalf("header moved on wheel scroll: Show All %v->%v, Hide All %v->%v",
-					showBefore.Y, showAfterWheel.Y, hideBefore.Y, hideAfterWheel.Y)
+			searchAfterWheel := mustFindRect(t, tt, "Search columns")
+			countAfterWheel := mustFindRect(t, tt, "25/25")
+			if showAfterWheel.Y != showBefore.Y || hideAfterWheel.Y != hideBefore.Y ||
+				searchAfterWheel.Y != searchBefore.Y || countAfterWheel.Y != countBefore.Y {
+				t.Fatalf("pinned header moved on wheel scroll: Show All %v->%v, Hide All %v->%v, Search %v->%v, Count %v->%v",
+					showBefore.Y, showAfterWheel.Y, hideBefore.Y, hideAfterWheel.Y,
+					searchBefore.Y, searchAfterWheel.Y, countBefore.Y, countAfterWheel.Y)
 			}
-			firstAfterWheel, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "col_00")
-			if !ok {
-				t.Fatal("missing col_00 after wheel")
-			}
-			if firstAfterWheel.Bounds.Y >= firstYBefore {
+			if firstAfterWheel, ok := tt.AccessByRole(ui.RoleCheckBox, "col_00"); ok && firstAfterWheel.Bounds.Y >= firstYBefore {
 				t.Fatalf("expected col_00 to scroll up, before=%v after=%v", firstYBefore, firstAfterWheel.Bounds.Y)
+			}
+			col03After, ok := tt.AccessByRole(ui.RoleCheckBox, "col_03")
+			if !ok || col03After.Bounds.Y >= col03Before.Bounds.Y {
+				t.Fatalf("expected col_03 to scroll upward, ok=%v before=%v after=%+v", ok, col03Before.Bounds.Y, col03After)
 			}
 
 			// Header remains clickable after scrolling.
@@ -603,34 +617,546 @@ func TestColumnsDropdownHeaderPinnedOnScroll(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if doc.VisibleColumnCount() != 0 {
+			if doc.VisibleColumnCount() != 0 || !tt.HasText("0/25") {
 				t.Fatalf("expected Hide All to work after scroll, visible=%d", doc.VisibleColumnCount())
 			}
 			if err := tt.Click("Show All"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if doc.VisibleColumnCount() != 25 {
+			if doc.VisibleColumnCount() != 25 || !tt.HasText("25/25") {
 				t.Fatalf("expected Show All to restore 25 columns, visible=%d", doc.VisibleColumnCount())
 			}
-
-			// Keyboard End scrolls list to the bottom item without moving header.
-			tt.Key(0, ui.KeyEnd)
-			tt.Frame()
-			showAfterEnd := mustFindRect(t, tt, "Show All")
-			hideAfterEnd := mustFindRect(t, tt, "Hide All")
-			if showAfterEnd.Y != showBefore.Y || hideAfterEnd.Y != hideBefore.Y {
-				t.Fatalf("header moved on KeyEnd: Show All %v->%v, Hide All %v->%v",
-					showBefore.Y, showAfterEnd.Y, hideBefore.Y, hideAfterEnd.Y)
-			}
-			lastItem, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "col_24")
-			if !ok {
-				t.Fatal("missing col_24 after KeyEnd")
-			}
-			if lastItem.Bounds.Y >= float32(tc.winH) {
-				t.Fatalf("expected col_24 scrolled into window (%d), got bounds=%+v", tc.winH, lastItem.Bounds)
-			}
 		})
+	}
+}
+
+func TestColumnsFuzzyMatchPositionsAndHighlightSpans(t *testing.T) {
+	pos, ok := fuzzyMatchColumnPositions("open_time", "opt")
+	if !ok || !reflect.DeepEqual(pos, []int{0, 1, 5}) {
+		t.Fatalf("fuzzyMatchColumnPositions(open_time, opt) = (%v, %v), want ([0 1 5], true)", pos, ok)
+	}
+
+	pos, ok = fuzzyMatchColumnPositions("minimum_deposit_amount", "dep")
+	if !ok || !reflect.DeepEqual(pos, []int{8, 9, 10}) {
+		t.Fatalf("fuzzyMatchColumnPositions(minimum_deposit_amount, dep) = (%v, %v), want ([8 9 10], true)", pos, ok)
+	}
+
+	// Verify Unicode byte offset correctness and consecutive tightening.
+	pos, ok = fuzzyMatchColumnPositions("价格_total", "价tot")
+	if !ok || !reflect.DeepEqual(pos, []int{0, 7, 8, 9}) {
+		t.Fatalf("fuzzyMatchColumnPositions(价格_total, 价tot) = (%v, %v), want ([0 7 8 9], true)", pos, ok)
+	}
+
+	normal := ui.Hex("#cdd6f4")
+	accent := ui.Hex("#89b4fa")
+	spans := columnMatchSpans("open_time", []int{0, 1, 5}, normal, accent)
+	want := []ui.Span{
+		{Text: "op", Color: accent, Weight: 650},
+		{Text: "en_", Color: normal},
+		{Text: "t", Color: accent, Weight: 650},
+		{Text: "ime", Color: normal},
+	}
+	if !reflect.DeepEqual(spans, want) {
+		t.Fatalf("columnMatchSpans = %+v, want %+v", spans, want)
+	}
+}
+
+func TestColumnsPopoverFuzzyFilter(t *testing.T) {
+	doc := &Document{State: &State{}, ID: "tab-fuzzy"}
+	doc.SetResult(&db.QueryResult{
+		Fields: []db.Field{
+			{Name: "open_time", Type: "BIGINT"},
+			{Name: "close_time", Type: "BIGINT"},
+			{Name: "created_at", Type: "BIGINT"},
+			{Name: "_peerdb_synced_at", Type: "BIGINT"},
+		},
+		Data: [][]any{{1, 2, 3, 4}},
+	})
+	module := &Module{Host: &host.Host{}}
+	tt := ui.NewTester(func(c *ui.Context) { module.View(c, doc) }, 900, 420)
+	tt.Frame()
+
+	if err := tt.Click("Columns"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if !tt.Focused("Search columns") {
+		t.Fatal("expected Search columns input auto-focused on open")
+	}
+
+	// Fuzzy match "opt" -> open_time only.
+	tt.Type("opt")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "open_time"); !ok {
+		t.Fatal("expected open_time to match 'opt'")
+	}
+	for _, hidden := range []string{"close_time", "created_at", "_peerdb_synced_at"} {
+		if _, ok := tt.AccessByRole(ui.RoleCheckBox, hidden); ok {
+			t.Fatalf("did not expect %q to match 'opt'", hidden)
+		}
+	}
+
+	// Toggle filtered column and check visible/total count updates.
+	otItem, _ := tt.AccessByRole(ui.RoleCheckBox, "open_time")
+	tt.ClickAt(otItem.Bounds.X+otItem.Bounds.W/2, otItem.Bounds.Y+otItem.Bounds.H/2)
+	tt.Frame()
+	if !tt.HasText("3/4") || doc.IsColumnVisible(0) {
+		t.Fatalf("expected count 3/4 and open_time hidden, vis0=%v texts=%v", doc.IsColumnVisible(0), tt.Texts())
+	}
+
+	// Clear search and test "psa" -> _peerdb_synced_at.
+	if err := tt.Click("Clear column search"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "created_at"); !ok {
+		t.Fatal("expected all columns restored after clearing search")
+	}
+	tt.Type("psa")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "_peerdb_synced_at"); !ok {
+		t.Fatal("expected _peerdb_synced_at to match 'psa'")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "created_at"); ok {
+		t.Fatal("did not expect created_at to match 'psa'")
+	}
+
+	// Non-matching query shows empty state.
+	if err := tt.Click("Clear column search"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("zzz")
+	tt.Frame()
+	if !tt.HasText("No matching columns") {
+		t.Fatalf("expected 'No matching columns' state, texts=%v", tt.Texts())
+	}
+
+	t.Run("matches display name only without hidden render suffix", func(t *testing.T) {
+		suffixDoc := &Document{State: &State{}, ID: "tab-suffix-filter"}
+		suffixDoc.SetResult(&db.QueryResult{
+			Fields: []db.Field{
+				{Name: "Color:color", Type: "VARCHAR"},
+				{Name: "Red:color(red)", Type: "VARCHAR"},
+				{Name: "Green:color(green)", Type: "VARCHAR"},
+				{Name: "Blue:color(blue)", Type: "VARCHAR"},
+			},
+			Data: [][]any{{"#fff", "1", "2", "3"}},
+		})
+		mod := &Module{Host: &host.Host{}}
+		st := ui.NewTester(func(c *ui.Context) { mod.View(c, suffixDoc) }, 900, 420)
+		st.Frame()
+
+		if err := st.Click("Columns"); err != nil {
+			t.Fatal(err)
+		}
+		st.Frame()
+		if !st.HasText("VARCHAR") {
+			t.Fatalf("expected inline column type VARCHAR displayed, texts=%v", st.Texts())
+		}
+
+		st.Type("co")
+		st.Frame()
+		if _, ok := st.AccessByRole(ui.RoleCheckBox, "Color"); !ok {
+			t.Fatal("expected Color to match 'co'")
+		}
+		for _, excluded := range []string{"Red", "Green", "Blue"} {
+			if _, ok := st.AccessByRole(ui.RoleCheckBox, excluded); ok {
+				t.Fatalf("did not expect %q to match 'co' via hidden :color suffix", excluded)
+			}
+		}
+	})
+}
+
+func TestColumnsPopoverDragReorderAndEffects(t *testing.T) {
+	doc := &Document{State: &State{}, ID: "tab-reorder", Title: "orders"}
+	doc.SetResult(&db.QueryResult{
+		Fields: []db.Field{
+			{Name: "open_time", Type: "INTEGER"},
+			{Name: "close_time", Type: "INTEGER"},
+			{Name: "created_at", Type: "INTEGER"},
+			{Name: "_peerdb_synced_at", Type: "INTEGER"},
+		},
+		Data: [][]any{
+			{10, 20, 300, 40},
+			{11, 21, 100, 41},
+		},
+	})
+	module := &Module{Host: &host.Host{}}
+	tt := ui.NewTester(func(c *ui.Context) { module.View(c, doc) }, 900, 460)
+	tt.Frame()
+
+	// Resize created_at (origCol 2) to 195 so we can verify width moves with the column.
+	doc.Grid.ResizeColumn(2, 195)
+	doc.Sort = datagrid.SortState{Col: 2, Dir: datagrid.SortDesc}
+	tt.Frame()
+
+	if err := tt.Click("Columns"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if doc.colPickerList.Reorder == nil {
+		t.Fatal("expected Reorder enabled when unfiltered")
+	}
+	if _, ok := tt.Find("Reset Order"); ok {
+		t.Fatal("did not expect Reset Order button before reordering")
+	}
+
+	// Drag created_at (row 2) above open_time (row 0).
+	openItem, ok := tt.AccessByRole(ui.RoleCheckBox, "open_time")
+	if !ok {
+		t.Fatal("missing open_time")
+	}
+	createdItem, ok := tt.AccessByRole(ui.RoleCheckBox, "created_at")
+	if !ok {
+		t.Fatal("missing created_at")
+	}
+	dragX := createdItem.Bounds.X - 10
+	dragY := createdItem.Bounds.Y + createdItem.Bounds.H/2
+	tt.Press(dragX, dragY)
+	tt.Move(dragX, dragY-8)
+	tt.Move(dragX, openItem.Bounds.Y+2)
+	tt.Release(dragX, openItem.Bounds.Y+2)
+	tt.Frame()
+
+	wantOrder := []int{2, 0, 1, 3}
+	if !reflect.DeepEqual(doc.colOrder, wantOrder) {
+		t.Fatalf("colOrder = %v, want %v", doc.colOrder, wantOrder)
+	}
+	if _, ok := tt.Find("Reset Order"); !ok {
+		t.Fatal("expected Reset Order button in popover header after reordering")
+	}
+	if doc.displayColOf(2) != 0 || doc.sourceCol(0) != 2 {
+		t.Fatalf("expected created_at mapped to dispCol 0, disp=%d src=%d", doc.displayColOf(2), doc.sourceCol(0))
+	}
+	if w, ok := doc.Grid.ColumnWidth(0); !ok || w != 195 {
+		t.Fatalf("expected reordered dispCol 0 width 195, got %v (ok=%v)", w, ok)
+	}
+
+	// Clicking Reset Order in popover restores default order and hides the button, then drag again for export/JSON checks.
+	if err := tt.Click("Reset Order"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if doc.HasCustomColumnOrder() {
+		t.Fatalf("expected Reset Order button to clear custom order, got %v", doc.colOrder)
+	}
+	if _, ok := tt.Find("Reset Order"); ok {
+		t.Fatal("expected Reset Order button hidden after resetting order")
+	}
+	doc.MoveColumn(2, 0)
+	tt.Frame()
+
+	// Filtering disables drag reorder.
+	if err := tt.Click("Search columns"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("open")
+	tt.Frame()
+	if doc.colPickerList.Reorder != nil {
+		t.Fatal("expected Reorder disabled while search filter active")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// Copy All as CSV reflects new column order (and desc sort on created_at: row 300 first).
+	if err := tt.Click("Export & Copy"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Copy All as CSV"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	wantCSV := "created_at,open_time,close_time,_peerdb_synced_at\n300,10,20,40\n100,11,21,41\n"
+	if got := tt.Clipboard(); got != wantCSV {
+		t.Fatalf("Copy All as CSV after reorder = %q, want %q", got, wantCSV)
+	}
+
+	// JSON view reflects new column order.
+	if err := tt.Click("JSON"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Expand 1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	createdText, ok1 := tt.Find("created_at: 300")
+	openText, ok2 := tt.Find("open_time: 10")
+	if !ok1 || !ok2 || createdText.Y >= openText.Y {
+		t.Fatalf("expected created_at above open_time in JSON view, created=%+v (%v) open=%+v (%v)", createdText, ok1, openText, ok2)
+	}
+
+	// Switch back to GRID and reset column order from header context menu.
+	if err := tt.Click("GRID"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.RightClick("created_at"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Reset Column Order"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if doc.HasCustomColumnOrder() || doc.displayColOf(2) != 2 {
+		t.Fatalf("expected Reset Column Order to restore default order, order=%v", doc.colOrder)
+	}
+
+	// SetResult resets custom column order.
+	doc.MoveColumn(3, 0)
+	if !doc.HasCustomColumnOrder() {
+		t.Fatal("expected custom order before SetResult")
+	}
+	doc.SetResult(doc.QueryResult)
+	if doc.HasCustomColumnOrder() {
+		t.Fatal("expected SetResult to reset column order")
+	}
+}
+
+func TestColumnsExportAndCopyRespectVisibility(t *testing.T) {
+	doc := &Document{State: &State{}, ID: "tab-export-vis", Title: "results"}
+	doc.SetResult(&db.QueryResult{
+		Fields: []db.Field{
+			{Name: "hidden_id", Type: "INTEGER"},
+			{Name: "label", Type: "VARCHAR"},
+			{Name: "amount", Type: "DOUBLE"},
+		},
+		Data: [][]any{
+			{1, "first", 10.5},
+			{2, "second", 20.5},
+		},
+	})
+	doc.Sort = datagrid.SortState{Col: 2, Dir: datagrid.SortDesc}
+	doc.SetColumnVisible(0, false)
+
+	exportDir := t.TempDir()
+	updates := make(chan func(), 8)
+	module := &Module{
+		Host: &host.Host{
+			DispatchOverride: func(fn func()) { updates <- fn },
+			SaveDialogOverride: func(opts mygo.SaveDialogOptions) (string, error) {
+				return filepath.Join(exportDir, opts.DefaultPath), nil
+			},
+		},
+	}
+	tt := ui.NewTester(func(c *ui.Context) { module.View(c, doc) }, 900, 360)
+	tt.Frame()
+
+	// 1. Copy All actions omit hidden_id and preserve sort order (row 20.5 first).
+	for _, tc := range []struct {
+		item  string
+		check func(t *testing.T, clip string)
+	}{
+		{
+			item: "Copy All as CSV",
+			check: func(t *testing.T, clip string) {
+				want := "label,amount\nsecond,20.5\nfirst,10.5\n"
+				if clip != want {
+					t.Fatalf("Copy All as CSV = %q, want %q", clip, want)
+				}
+			},
+		},
+		{
+			item: "Copy All as JSON",
+			check: func(t *testing.T, clip string) {
+				var rows []map[string]any
+				if err := json.Unmarshal([]byte(clip), &rows); err != nil {
+					t.Fatalf("invalid JSON: %v; %q", err, clip)
+				}
+				if len(rows) != 2 || rows[0]["label"] != "second" || rows[1]["label"] != "first" {
+					t.Fatalf("unexpected JSON rows: %+v", rows)
+				}
+				if _, ok := rows[0]["hidden_id"]; ok {
+					t.Fatalf("expected hidden_id omitted from Copy All as JSON: %+v", rows[0])
+				}
+			},
+		},
+		{
+			item: "Copy All as Markdown",
+			check: func(t *testing.T, clip string) {
+				want := "| label | amount |\n| --- | --- |\n| second | 20.5 |\n| first | 10.5 |\n"
+				if clip != want {
+					t.Fatalf("Copy All as Markdown = %q, want %q", clip, want)
+				}
+			},
+		},
+		{
+			item: "Copy All as SQL INSERT",
+			check: func(t *testing.T, clip string) {
+				want := "INSERT INTO \"results\" (\"label\", \"amount\") VALUES ('second', 20.5);\nINSERT INTO \"results\" (\"label\", \"amount\") VALUES ('first', 10.5);\n"
+				if clip != want {
+					t.Fatalf("Copy All as SQL INSERT = %q, want %q", clip, want)
+				}
+			},
+		},
+	} {
+		t.Run(tc.item, func(t *testing.T) {
+			if err := tt.Click("Export & Copy"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if err := tt.Click(tc.item); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tc.check(t, tt.Clipboard())
+		})
+	}
+
+	// 2. Cell context menu Copy Row actions omit hidden_id.
+	for _, tc := range []struct {
+		item  string
+		check func(t *testing.T, clip string)
+	}{
+		{
+			item: "Copy Row as JSON",
+			check: func(t *testing.T, clip string) {
+				var row map[string]any
+				if err := json.Unmarshal([]byte(clip), &row); err != nil {
+					t.Fatalf("invalid row JSON: %v; %q", err, clip)
+				}
+				if row["label"] != "second" || row["amount"] != 20.5 {
+					t.Fatalf("unexpected row JSON: %+v", row)
+				}
+				if _, ok := row["hidden_id"]; ok {
+					t.Fatalf("expected hidden_id omitted from Copy Row as JSON: %+v", row)
+				}
+			},
+		},
+		{
+			item: "Copy Row as CSV",
+			check: func(t *testing.T, clip string) {
+				want := "label,amount\nsecond,20.5\n"
+				if clip != want {
+					t.Fatalf("Copy Row as CSV = %q, want %q", clip, want)
+				}
+			},
+		},
+		{
+			item: "Copy Row as SQL INSERT",
+			check: func(t *testing.T, clip string) {
+				want := "INSERT INTO \"results\" (\"label\", \"amount\") VALUES ('second', 20.5);\n"
+				if clip != want {
+					t.Fatalf("Copy Row as SQL INSERT = %q, want %q", clip, want)
+				}
+			},
+		},
+	} {
+		t.Run(tc.item, func(t *testing.T) {
+			if err := tt.RightClick("second"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if err := tt.Click(tc.item); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tc.check(t, tt.Clipboard())
+		})
+	}
+
+	// 3. File exports omit hidden_id and preserve sorted visible rows.
+	for _, tc := range []struct {
+		item     string
+		filename string
+		check    func(t *testing.T, content string)
+	}{
+		{
+			item:     "Export CSV…",
+			filename: "results.csv",
+			check: func(t *testing.T, content string) {
+				want := "label,amount\nsecond,20.5\nfirst,10.5\n"
+				if content != want {
+					t.Fatalf("Export CSV = %q, want %q", content, want)
+				}
+			},
+		},
+		{
+			item:     "Export JSON…",
+			filename: "results.json",
+			check: func(t *testing.T, content string) {
+				var rows []map[string]any
+				if err := json.Unmarshal([]byte(content), &rows); err != nil {
+					t.Fatalf("invalid exported JSON: %v; %q", err, content)
+				}
+				if len(rows) != 2 || rows[0]["label"] != "second" || rows[1]["label"] != "first" {
+					t.Fatalf("unexpected exported JSON rows: %+v", rows)
+				}
+				if _, ok := rows[0]["hidden_id"]; ok {
+					t.Fatalf("expected hidden_id omitted from Export JSON: %+v", rows[0])
+				}
+			},
+		},
+		{
+			item:     "Export NDJSON…",
+			filename: "results.jsonl",
+			check: func(t *testing.T, content string) {
+				lines := strings.Split(strings.TrimSpace(content), "\n")
+				if len(lines) != 2 {
+					t.Fatalf("expected 2 NDJSON lines, got %q", content)
+				}
+				for _, line := range lines {
+					if strings.Contains(line, "hidden_id") {
+						t.Fatalf("expected hidden_id omitted from Export NDJSON: %s", line)
+					}
+				}
+				if !strings.Contains(lines[0], `"second"`) || !strings.Contains(lines[1], `"first"`) {
+					t.Fatalf("unexpected NDJSON order: %v", lines)
+				}
+			},
+		},
+		{
+			item:     "Export SQL INSERT…",
+			filename: "results.sql",
+			check: func(t *testing.T, content string) {
+				want := "INSERT INTO \"results\" (\"label\", \"amount\") VALUES ('second', 20.5);\nINSERT INTO \"results\" (\"label\", \"amount\") VALUES ('first', 10.5);\n"
+				if content != want {
+					t.Fatalf("Export SQL INSERT = %q, want %q", content, want)
+				}
+			},
+		},
+	} {
+		t.Run(tc.item, func(t *testing.T) {
+			if err := tt.Click("Export & Copy"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if err := tt.Click(tc.item); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case done := <-updates:
+				done()
+			case <-time.After(3 * time.Second):
+				t.Fatalf("timed out waiting for %s", tc.item)
+			}
+			data, err := os.ReadFile(filepath.Join(exportDir, tc.filename))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.check(t, string(data))
+		})
+	}
+
+	// 4. All columns hidden disables Copy All / Export items.
+	doc.HideAllColumns()
+	tt.Frame()
+	if err := tt.Click("Export & Copy"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, label := range []string{"Copy All as CSV", "Export CSV…"} {
+		item, ok := tt.AccessByRole(ui.RoleMenuItem, label)
+		if !ok || !item.Disabled {
+			t.Fatalf("expected %q disabled when 0 columns visible, ok=%v item=%+v", label, ok, item)
+		}
 	}
 }
 

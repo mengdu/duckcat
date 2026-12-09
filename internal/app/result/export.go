@@ -9,6 +9,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -27,6 +28,7 @@ const (
 func (a *Module) exportMenuButton(c *ui.Context, tab *Document) {
 	more := iconbutton.View(c, "Export & Copy", lucide.IconDownload)
 	more.PopoverMenuButton(func(m *ui.Menu) {
+		noVisibleCols := tab.VisibleColumnCount() == 0
 		if m.Item("Copy Selection (TSV)").Shortcut(ui.Cmd, ui.KeyC).Chosen() {
 			a.copyGridSelectionTSV(c, tab)
 		}
@@ -36,29 +38,29 @@ func (a *Module) exportMenuButton(c *ui.Context, tab *Document) {
 		if m.Item("Copy Selection (CSV)").Disabled(!tab.Grid.HasSelection).Chosen() {
 			a.copyGridSelectionDelimited(c, tab, ',')
 		}
-		if m.Item("Copy All as CSV").Chosen() {
+		if m.Item("Copy All as CSV").Disabled(noVisibleCols).Chosen() {
 			a.copyRowsCSV(c, tab, tab.Rows)
 		}
-		if m.Item("Copy All as JSON").Chosen() {
+		if m.Item("Copy All as JSON").Disabled(noVisibleCols).Chosen() {
 			a.copyRowsJSON(c, tab)
 		}
-		if m.Item("Copy All as Markdown").Chosen() {
+		if m.Item("Copy All as Markdown").Disabled(noVisibleCols).Chosen() {
 			a.copyRowsMarkdown(c, tab)
 		}
-		if m.Item("Copy All as SQL INSERT").Chosen() {
+		if m.Item("Copy All as SQL INSERT").Disabled(noVisibleCols).Chosen() {
 			a.copyRowsSQL(c, tab, tab.Rows)
 		}
 		m.Separator()
-		if m.Item("Export CSV…").Chosen() {
+		if m.Item("Export CSV…").Disabled(noVisibleCols).Chosen() {
 			a.exportResultsToFile(c, tab, exportFormatCSV)
 		}
-		if m.Item("Export JSON…").Chosen() {
+		if m.Item("Export JSON…").Disabled(noVisibleCols).Chosen() {
 			a.exportResultsToFile(c, tab, exportFormatJSON)
 		}
-		if m.Item("Export NDJSON…").Chosen() {
+		if m.Item("Export NDJSON…").Disabled(noVisibleCols).Chosen() {
 			a.exportResultsToFile(c, tab, exportFormatNDJSON)
 		}
-		if m.Item("Export SQL INSERT…").Chosen() {
+		if m.Item("Export SQL INSERT…").Disabled(noVisibleCols).Chosen() {
 			a.exportResultsToFile(c, tab, exportFormatSQL)
 		}
 	}, frosted.MenuButtonOptions(ui.AnchorBottomEnd, ui.AnchorTopEnd))
@@ -156,13 +158,99 @@ func (a *Module) copyGridSelectionDelimited(c *ui.Context, tab *Document, delimi
 	c.Toast(fmt.Sprintf("Copied %d rows × %d columns with headers", selection.BY-selection.TY+1, len(header)))
 }
 
+func projectVisibleExport(fields []db.Field, data [][]any, rowIndices, visibleCols []int) ([]db.Field, [][]any, []int) {
+	projFields := make([]db.Field, 0, len(visibleCols))
+	validCols := make([]int, 0, len(visibleCols))
+	for _, col := range visibleCols {
+		if col >= 0 && col < len(fields) {
+			projFields = append(projFields, fields[col])
+			validCols = append(validCols, col)
+		}
+	}
+	if len(projFields) == 0 {
+		return nil, nil, nil
+	}
+
+	projectRow := func(row []any) []any {
+		out := make([]any, len(validCols))
+		for i, col := range validCols {
+			if col < len(row) {
+				out[i] = row[col]
+			}
+		}
+		return out
+	}
+
+	var projRows [][]any
+	if rowIndices == nil {
+		projRows = make([][]any, len(data))
+		for i, row := range data {
+			projRows[i] = projectRow(row)
+		}
+	} else {
+		projRows = make([][]any, 0, len(rowIndices))
+		for _, idx := range rowIndices {
+			if idx >= 0 && idx < len(data) {
+				projRows = append(projRows, projectRow(data[idx]))
+			}
+		}
+	}
+	return projFields, projRows, nil
+}
+
+func (s *State) visibleExportData(indices []int) ([]db.Field, [][]any, []int) {
+	s.ensureVisibleColumns()
+	if s.QueryResult == nil || len(s.visibleCols) == 0 {
+		return nil, nil, nil
+	}
+	if len(s.hiddenCols) == 0 && len(s.colOrder) == 0 {
+		return s.QueryResult.Fields, s.QueryResult.Data, indices
+	}
+	return projectVisibleExport(s.QueryResult.Fields, s.QueryResult.Data, indices, s.visibleCols)
+}
+
+func (s *State) visibleRowForExport(origRow int) ([]db.Field, []any) {
+	s.ensureVisibleColumns()
+	res := s.QueryResult
+	if res == nil || len(s.visibleCols) == 0 || origRow < 0 || origRow >= len(res.Data) {
+		return nil, nil
+	}
+	if len(s.hiddenCols) == 0 && len(s.colOrder) == 0 {
+		return res.Fields, res.Data[origRow]
+	}
+	fields := make([]db.Field, 0, len(s.visibleCols))
+	row := make([]any, 0, len(s.visibleCols))
+	src := res.Data[origRow]
+	for _, col := range s.visibleCols {
+		if col < 0 || col >= len(res.Fields) {
+			continue
+		}
+		fields = append(fields, res.Fields[col])
+		var v any
+		if col < len(src) {
+			v = src[col]
+		}
+		row = append(row, v)
+	}
+	return fields, row
+}
+
+func (a *Module) copyRowJSON(c *ui.Context, tab *Document, origRow int) {
+	fields, row := tab.visibleRowForExport(origRow)
+	if len(fields) == 0 {
+		return
+	}
+	c.Services().WriteClipboard(db.FormatRowJSON(fields, row))
+	c.Toast("Row copied as JSON")
+}
+
 func (a *Module) copyRowsCSV(c *ui.Context, tab *Document, indices []int) {
-	res := tab.QueryResult
-	if res == nil {
+	fields, data, rows := tab.visibleExportData(indices)
+	if len(fields) == 0 {
 		return
 	}
 	var buf bytes.Buffer
-	if err := db.ExportCSV(&buf, res.Fields, res.Data, indices); err != nil {
+	if err := db.ExportCSV(&buf, fields, data, rows); err != nil {
 		c.Toast("CSV copy failed: " + err.Error())
 		return
 	}
@@ -172,12 +260,12 @@ func (a *Module) copyRowsCSV(c *ui.Context, tab *Document, indices []int) {
 
 func (a *Module) copyRowsJSON(c *ui.Context, tab *Document) {
 	tab.ensureResultRows()
-	res := tab.QueryResult
-	if res == nil {
+	fields, data, rows := tab.visibleExportData(tab.Rows)
+	if len(fields) == 0 {
 		return
 	}
 	var buf bytes.Buffer
-	if _, _, err := db.ExportJSON(&buf, res.Fields, res.Data, tab.Rows, 0); err != nil {
+	if _, _, err := db.ExportJSON(&buf, fields, data, rows, 0); err != nil {
 		c.Toast("JSON copy failed: " + err.Error())
 		return
 	}
@@ -187,12 +275,12 @@ func (a *Module) copyRowsJSON(c *ui.Context, tab *Document) {
 
 func (a *Module) copyRowsMarkdown(c *ui.Context, tab *Document) {
 	tab.ensureResultRows()
-	res := tab.QueryResult
-	if res == nil {
+	fields, data, rows := tab.visibleExportData(tab.Rows)
+	if len(fields) == 0 {
 		return
 	}
 	var buf bytes.Buffer
-	if err := db.ExportMarkdown(&buf, res.Fields, res.Data, tab.Rows); err != nil {
+	if err := db.ExportMarkdown(&buf, fields, data, rows); err != nil {
 		c.Toast("Markdown copy failed: " + err.Error())
 		return
 	}
@@ -201,12 +289,12 @@ func (a *Module) copyRowsMarkdown(c *ui.Context, tab *Document) {
 }
 
 func (a *Module) copyRowsSQL(c *ui.Context, tab *Document, indices []int) {
-	res := tab.QueryResult
-	if res == nil {
+	fields, data, rows := tab.visibleExportData(indices)
+	if len(fields) == 0 {
 		return
 	}
 	var buf bytes.Buffer
-	if err := db.ExportSQLInserts(&buf, tab.Title, res.Fields, res.Data, indices); err != nil {
+	if err := db.ExportSQLInserts(&buf, tab.Title, fields, data, rows); err != nil {
 		c.Toast("SQL copy failed: " + err.Error())
 		return
 	}
@@ -216,8 +304,9 @@ func (a *Module) copyRowsSQL(c *ui.Context, tab *Document, indices []int) {
 
 func (a *Module) exportResultsToFile(c *ui.Context, tab *Document, format exportFormat) {
 	tab.ensureResultRows()
+	tab.ensureVisibleColumns()
 	res := tab.QueryResult
-	if res == nil {
+	if res == nil || len(tab.visibleCols) == 0 {
 		return
 	}
 
@@ -234,9 +323,11 @@ func (a *Module) exportResultsToFile(c *ui.Context, tab *Document, format export
 		defaultName, filterName, exts = tab.Title+".sql", "SQL Files", []string{"sql"}
 	}
 
-	fields := res.Fields
+	fields := slices.Clone(res.Fields)
 	data := res.Data
-	indices := append([]int(nil), tab.Rows...)
+	indices := slices.Clone(tab.Rows)
+	visibleCols := slices.Clone(tab.visibleCols)
+	hasProjection := len(tab.hiddenCols) > 0 || len(tab.colOrder) > 0
 	tableName := tab.Title
 	window := a.MainWindow
 	options := mygo.SaveDialogOptions{
@@ -260,6 +351,9 @@ func (a *Module) exportResultsToFile(c *ui.Context, tab *Document, format export
 		}
 		if path == "" {
 			return
+		}
+		if hasProjection {
+			fields, data, indices = projectVisibleExport(fields, data, indices, visibleCols)
 		}
 
 		f, err := os.Create(path)

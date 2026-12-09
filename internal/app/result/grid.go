@@ -273,6 +273,9 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 				tab.savedColWidths = nil
 				tab.Grid.ResetWidths(tab.visibleGridCols)
 			}
+			if m.Item("Reset Column Order").Disabled(!tab.HasCustomColumnOrder()).Chosen() {
+				tab.ResetColumnOrder()
+			}
 		},
 		OnCellMenu: func(m *ui.Menu, row, col int) {
 			origCol := tab.sourceCol(col)
@@ -300,8 +303,7 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 			}
 			m.Separator()
 			if m.Item("Copy Row as JSON").Chosen() {
-				services.WriteClipboard(db.FormatRowJSON(res.Fields, res.Data[origRow]))
-				c.Toast("Row copied as JSON")
+				a.copyRowJSON(c, tab, origRow)
 			}
 			if m.Item("Copy Row as CSV").Chosen() {
 				a.copyRowsCSV(c, tab, []int{origRow})

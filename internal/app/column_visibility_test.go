@@ -34,7 +34,7 @@ func TestRequeryResetsColumnVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.pump()
-	bItem, ok := h.tester.AccessByRole(ui.RoleMenuItemCheckBox, "b")
+	bItem, ok := h.tester.AccessByRole(ui.RoleCheckBox, "b")
 	if !ok {
 		t.Fatal("missing column checkbox 'b'")
 	}
@@ -63,7 +63,11 @@ func TestRequeryResetsColumnVisibility(t *testing.T) {
 		t.Fatalf("expected re-queried column b value visible, texts=%v", h.tester.Texts())
 	}
 
-	// Hide a column again, then run a failing query: visibility also resets.
+	// Reorder and hide a column again, then run a failing query: both visibility and order reset.
+	tab.MoveColumn(2, 0)
+	if !tab.HasCustomColumnOrder() {
+		t.Fatal("expected custom column order before failing re-query")
+	}
 	tab.SetColumnVisible(0, false)
 	h.pump()
 	tab.Editor.Buffer.Set("SELECT * FROM definitely_missing_table_xyz")
@@ -72,7 +76,7 @@ func TestRequeryResetsColumnVisibility(t *testing.T) {
 		return !tab.Querying && tab.QueryError != ""
 	})
 	h.pump()
-	if !tab.IsColumnVisible(0) || tab.VisibleColumnCount() != 3 {
-		t.Fatalf("expected failed re-query to reset column visibility, visible=%d", tab.VisibleColumnCount())
+	if !tab.IsColumnVisible(0) || tab.VisibleColumnCount() != 3 || tab.HasCustomColumnOrder() {
+		t.Fatalf("expected failed re-query to reset column visibility and order, visible=%d customOrder=%v", tab.VisibleColumnCount(), tab.HasCustomColumnOrder())
 	}
 }

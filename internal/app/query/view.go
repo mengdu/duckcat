@@ -210,7 +210,7 @@ func (a *Module) queryToolbarView(c *ui.Context, tab *Tab) {
 				a.RunQuery(tab, true)
 			}
 			m.Separator()
-			if m.Item("Soft Wrap").Checked(tab.SoftWrap).Chosen() {
+			if m.Item("Soft Wrap").Shortcut(ui.Alt, ui.KeyZ).Checked(tab.SoftWrap).Chosen() {
 				tab.SoftWrap = !tab.SoftWrap
 			}
 			m.Submenu("Indentation", func(sub *ui.Menu) {

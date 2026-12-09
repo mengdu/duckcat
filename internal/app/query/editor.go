@@ -37,7 +37,16 @@ func (tab *Tab) syncEditor(a *Module, theme *ui.Theme) {
 			SoftWrap:       tab.SoftWrap,
 			KeepScrollbars: true,
 		}
+		suppressAltText := false
 		tab.Editor.OnInput = func(ev ui.InputEvent) bool {
+			if ev.Kind == ui.InputText {
+				if suppressAltText {
+					suppressAltText = false
+					return true
+				}
+				return false
+			}
+			suppressAltText = false
 			if ev.Kind != ui.InputKeyDown {
 				return false
 			}
@@ -50,6 +59,20 @@ func (tab *Tab) syncEditor(a *Module, theme *ui.Theme) {
 				return true
 			case ev.Mods == ui.Cmd && ev.Key == ui.KeyPeriod && tab.Querying:
 				a.StopQuery(tab)
+				return true
+			case ev.Mods == ui.Alt && ev.Key == ui.KeyZ:
+				if !ev.Repeat {
+					tab.SoftWrap = !tab.SoftWrap
+					tab.Editor.SoftWrap = tab.SoftWrap
+					a.Invalidate()
+				}
+				suppressAltText = true
+				return true
+			case ev.Mods == (ui.Alt|ui.Shift) && ev.Key == ui.KeyI:
+				if !ev.Repeat {
+					addCursorsToLineEnds(tab.Editor)
+				}
+				suppressAltText = true
 				return true
 			}
 			return false
@@ -129,4 +152,34 @@ func (tab *Tab) refreshActiveStatementHighlight(version uint64, theme *ui.Theme)
 			Color: theme.Accent.Alpha(0.06),
 		},
 	}
+}
+
+// addCursorsToLineEnds places a collapsed caret at the end of every line spanned
+// by the current selections (matching VS Code's Shift+Option+I / Alt+Shift+I).
+func addCursorsToLineEnds(ed *editor.State) bool {
+	if ed == nil || ed.Buffer == nil {
+		return false
+	}
+	sels := ed.Selections()
+	if len(sels) == 0 {
+		return false
+	}
+	snap := ed.Buffer.Snapshot()
+	var next []editor.Selection
+	for _, s := range sels {
+		start, end := s.Start(), s.End()
+		firstLine, lastLine := snap.LineOf(start), snap.LineOf(end)
+		if lastLine > firstLine && end == snap.LineStart(lastLine) {
+			lastLine--
+		}
+		for line := firstLine; line <= lastLine; line++ {
+			at := snap.LineEnd(line)
+			next = append(next, editor.Selection{Anchor: at, Head: at})
+		}
+	}
+	if len(next) == 0 {
+		return false
+	}
+	ed.SetSelections(next...)
+	return true
 }

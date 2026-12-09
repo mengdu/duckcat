@@ -2321,3 +2321,119 @@ func TestFailedQueryResetsResultBeforeNextRun(t *testing.T) {
 		t.Fatalf("expected only third query result visible, texts=%v", h.tester.Texts())
 	}
 }
+
+func TestSQLEditorOptionZAndMultiCursorLineEnds(t *testing.T) {
+	const initial = "alpha\nbeta\ngamma\ndelta"
+	h := newTestHarness(t, savedquery.Panel{
+		Title:   "EditorKeys",
+		Content: initial,
+	})
+	h.pump()
+
+	tab := h.app.Query.ActiveTab()
+	if tab == nil {
+		t.Fatal("expected active query tab")
+	}
+	if err := h.tester.Click("SQL editor EditorKeys"); err != nil {
+		t.Fatal(err)
+	}
+	h.pump()
+
+	// 1. Option+Z toggles SoftWrap and suppresses macOS "Ω" text input.
+	if tab.SoftWrap || tab.Editor.SoftWrap {
+		t.Fatalf("expected SoftWrap initially false, tab=%v editor=%v", tab.SoftWrap, tab.Editor.SoftWrap)
+	}
+	h.tester.TypeKey(ui.Alt, ui.KeyZ, "Ω")
+	h.pump()
+	if !tab.SoftWrap || !tab.Editor.SoftWrap {
+		t.Fatalf("expected SoftWrap enabled after Option+Z, tab=%v editor=%v", tab.SoftWrap, tab.Editor.SoftWrap)
+	}
+	if got := tab.Editor.Buffer.String(); got != initial {
+		t.Fatalf("Option+Z leaked character into buffer: %q", got)
+	}
+
+	// Held auto-repeat should not re-toggle or leak "Ω".
+	h.tester.KeyRepeat(ui.Alt, ui.KeyZ)
+	h.tester.Type("Ω")
+	h.pump()
+	if !tab.SoftWrap || tab.Editor.Buffer.String() != initial {
+		t.Fatalf("repeat Option+Z toggled or leaked text: wrap=%v text=%q", tab.SoftWrap, tab.Editor.Buffer.String())
+	}
+
+	// Toolbar Soft Wrap menu item reflects the toggled state.
+	if err := h.tester.Click("Query Actions"); err != nil {
+		t.Fatal(err)
+	}
+	h.pump()
+	wrapItem, ok := h.tester.AccessByRole(ui.RoleMenuItemCheckBox, "Soft Wrap")
+	if !ok || !wrapItem.Checked {
+		t.Fatalf("expected Soft Wrap menu item checked, ok=%v item=%+v", ok, wrapItem)
+	}
+	h.tester.Key(0, ui.KeyEscape)
+	h.pump()
+	if err := h.tester.Click("SQL editor EditorKeys"); err != nil {
+		t.Fatal(err)
+	}
+	h.pump()
+
+	// Second Option+Z turns SoftWrap back off without inserting "Ω".
+	h.tester.TypeKey(ui.Alt, ui.KeyZ, "Ω")
+	h.pump()
+	if tab.SoftWrap || tab.Editor.SoftWrap || tab.Editor.Buffer.String() != initial {
+		t.Fatalf("second Option+Z failed: tabWrap=%v editorWrap=%v text=%q", tab.SoftWrap, tab.Editor.SoftWrap, tab.Editor.Buffer.String())
+	}
+
+	// Key without InputText (e.g. non-macOS) clears suppression on KeyReleased so subsequent typing works.
+	tab.Editor.Select(0, 0)
+	h.pump()
+	h.tester.Key(ui.Alt, ui.KeyZ)
+	h.tester.Type("!")
+	h.pump()
+	if !tab.SoftWrap || tab.Editor.Buffer.String() != "!"+initial {
+		t.Fatalf("expected typing after non-text Option+Z to work, wrap=%v text=%q", tab.SoftWrap, tab.Editor.Buffer.String())
+	}
+	h.tester.Key(ui.Cmd, ui.KeyZ)
+	h.pump()
+	if tab.Editor.Buffer.String() != initial {
+		t.Fatalf("expected undo to restore initial text, got %q", tab.Editor.Buffer.String())
+	}
+
+	// 2. Shift+Option+I splits multiline selection into carets at each line end and suppresses "ˆ".
+	tab.Editor.Select(0, len("alpha\nbeta\ngamma"))
+	h.pump()
+	h.tester.TypeKey(ui.Alt|ui.Shift, ui.KeyI, "ˆ")
+	h.pump()
+	if got := tab.Editor.Buffer.String(); got != initial {
+		t.Fatalf("Shift+Option+I leaked character into buffer: %q", got)
+	}
+	sels := tab.Editor.Selections()
+	wantOffsets := []int{5, 10, 16}
+	if len(sels) != len(wantOffsets) {
+		t.Fatalf("expected %d carets, got %+v", len(wantOffsets), sels)
+	}
+	for i, want := range wantOffsets {
+		if sels[i].Anchor != want || sels[i].Head != want {
+			t.Fatalf("caret %d = %+v, want collapsed at %d", i, sels[i], want)
+		}
+	}
+
+	h.tester.Type(",")
+	h.pump()
+	if got := tab.Editor.Buffer.String(); got != "alpha,\nbeta,\ngamma,\ndelta" {
+		t.Fatalf("multi-cursor typing mismatch: %q", got)
+	}
+
+	// Selection ending at column 0 of line 2 should not place a caret on line 2.
+	tab.Editor.Select(0, len("alpha,\nbeta,\n"))
+	h.pump()
+	h.tester.TypeKey(ui.Alt|ui.Shift, ui.KeyI, "ˆ")
+	h.pump()
+	if got := len(tab.Editor.Selections()); got != 2 {
+		t.Fatalf("expected 2 carets when selection ends at line start, got %d (%+v)", got, tab.Editor.Selections())
+	}
+	h.tester.Type("!")
+	h.pump()
+	if got := tab.Editor.Buffer.String(); got != "alpha,!\nbeta,!\ngamma,\ndelta" {
+		t.Fatalf("multi-cursor typing after line-start selection mismatch: %q", got)
+	}
+}

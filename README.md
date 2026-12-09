@@ -2,6 +2,11 @@
   <img src="resources/icon.png" width="128" height="128" alt="Duckcat icon">
 </p>
 <h2 align="center">Duckcat</h2>
+<p align="center">
+  <a href="https://awesomemygo.dev/apps/duckcat">
+    <img src="https://awesomemygo.dev/badge.svg" />
+  </a>
+</p>
 <p align="center">A fast, native desktop SQL client for DuckDB.</p>
 
 <p align="center">
@@ -12,8 +17,6 @@ Built in Go with <a href="https://github.com/egoist/mygo">MyGo</a> and <a href="
   <img src="./preview-light.png" width="49%" alt="Duckcat light preview">
   <img src="./preview.png" width="49%" alt="Duckcat dark preview">
 </p>
-
-[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/duckcat)
 
 ## Features
 

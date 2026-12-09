@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+### Added
+
+- Result column picker with visibility toggles, fuzzy search, drag-and-drop reordering, and controls to show all columns or reset their order.
+- XLSX export with styled headers, column widths adapted to content, native date and time values, and automatic splitting into multiple sheets for large results.
+- Export history popover in the footer with progress indicators, unread status, SQL previews, and actions to open exported files or reveal them in their folder. History and the last export directory are persisted.
+- Selection export to CSV or TSV with column headers.
+- SQL completion for schemas, tables, views, and columns across all attached databases, loaded independently of sidebar expansion. Matching names are suggested as you type, with source information, field types, SVG kind icons, and highlighted matching characters.
+- Footer loading indicator for completion metadata requests lasting longer than 150 ms.
+- Per-query keyword case toggle beside the Stop button, defaulting to lowercase and persisted with saved queries and workspace sessions.
+- Editor shortcuts for toggling soft wrap (`Option+Z` / `Alt+Z`) and adding cursors to selected line ends (`Shift+Option+I` / `Alt+Shift+I`).
+
+### Changed
+
+- Display Query Logs in a larger, responsive frosted-glass popover anchored to its trigger.
+- Apply visible-column selection and custom column order consistently to result copying, file exports, JSON viewing, searching, and cell inspection.
+- Refresh completion metadata for all attached databases at startup, when switching databases, and after catalog changes.
+- Show query errors as plain, selectable text in the results area.
+
+### Fixed
+
+- Clear stale results and result controls after a failed query.
+- Correct application menu placement and View menu actions.
+- Improve macOS export filename extension handling in the native save dialog.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -45,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions release builds for macOS and Linux on amd64 and arm64, and Windows on amd64.
 - Development scripts, theme and column renderer documentation, and macOS installation instructions.
 
-[Unreleased]: https://github.com/mengdu/duckcat/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mengdu/duckcat/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mengdu/duckcat/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mengdu/duckcat/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mengdu/duckcat/releases/tag/v0.1.0

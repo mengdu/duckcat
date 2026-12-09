@@ -463,8 +463,11 @@ SELECT 2 AS id, 'beta' AS name, false AS flag, true AS flag;`
 	h.waitUntil(t, 3*time.Second, func() bool {
 		return !tab.Querying && tab.QueryError != ""
 	})
-	if !h.tester.HasText("Query Error") {
-		t.Fatal("expected Query Error banner")
+	if !h.tester.HasText(tab.QueryError) {
+		t.Fatalf("expected query error text %q, texts=%v", tab.QueryError, h.tester.Texts())
+	}
+	if h.tester.HasText("Query Error") || h.tester.HasText("Copy Error") {
+		t.Fatalf("expected no Query Error banner chrome, texts=%v", h.tester.Texts())
 	}
 
 	if err := h.tester.Click("Query Logs"); err != nil {
@@ -2221,5 +2224,75 @@ func TestViewMenuZoomActions(t *testing.T) {
 	h.pump()
 	if got := h.app.CurrentZoom(); got != 1 {
 		t.Fatalf("after Cmd+0: zoom = %v, want 1", got)
+	}
+}
+
+func TestFailedQueryResetsResultBeforeNextRun(t *testing.T) {
+	h := newTestHarness(t, savedquery.Panel{
+		Title:    "ErrReset",
+		Database: "duckcat",
+		Schema:   "main",
+		Content:  "SELECT 1 AS id, 'first_list_row' AS name",
+	})
+	h.pump()
+
+	tab := h.app.Query.ActiveTab()
+	if tab == nil {
+		t.Fatal("expected active query tab")
+	}
+
+	// 1. Run initial query and verify its result grid is displayed.
+	h.app.Query.RunQuery(tab, false)
+	h.waitUntil(t, 3*time.Second, func() bool {
+		return !tab.Querying && tab.QueryResult != nil
+	})
+	h.pump()
+	if !h.tester.HasText("first_list_row") {
+		t.Fatalf("expected first query row visible, texts=%v", h.tester.Texts())
+	}
+
+	// 2. Run a failing query and verify the previous result set is cleared.
+	tab.Editor.Buffer.Set("SELECT * FROM missing_table_xyz")
+	h.app.Query.RunQuery(tab, false)
+	h.waitUntil(t, 3*time.Second, func() bool {
+		return !tab.Querying && tab.QueryError != ""
+	})
+	h.pump()
+	if tab.QueryResult != nil || len(tab.Rows) != 0 || len(tab.Columns) != 0 {
+		t.Fatalf("expected failed query to clear previous result, result=%v rows=%d cols=%d",
+			tab.QueryResult != nil, len(tab.Rows), len(tab.Columns))
+	}
+	if h.tester.HasText("first_list_row") {
+		t.Fatalf("expected first query row gone after failure, texts=%v", h.tester.Texts())
+	}
+	if !h.tester.HasText(tab.QueryError) {
+		t.Fatalf("expected query error %q, texts=%v", tab.QueryError, h.tester.Texts())
+	}
+
+	// 3. Start a third query and inspect the in-flight frame before draining DispatchOverride:
+	// the old first query result list must NOT reappear while Querying is true.
+	tab.Editor.Buffer.Set("SELECT 2 AS id, 'third_list_row' AS name")
+	h.app.Query.RunQuery(tab, false)
+	h.tester.Frame()
+	if !tab.Querying || tab.QueryResult != nil {
+		t.Fatalf("expected in-flight third query with nil result, querying=%v result=%v", tab.Querying, tab.QueryResult != nil)
+	}
+	if h.tester.HasText("first_list_row") {
+		t.Fatalf("stale first query result resurfaced during third query, texts=%v", h.tester.Texts())
+	}
+	if !h.tester.HasText("Executing query…") {
+		t.Fatalf("expected Executing query indicator, texts=%v", h.tester.Texts())
+	}
+	if _, ok := h.tester.Find("Columns"); ok {
+		t.Fatal("expected Columns button hidden while third query runs after prior failure")
+	}
+
+	// Wait for the third query to complete and show its own result.
+	h.waitUntil(t, 3*time.Second, func() bool {
+		return !tab.Querying && tab.QueryResult != nil
+	})
+	h.pump()
+	if !h.tester.HasText("third_list_row") || h.tester.HasText("first_list_row") {
+		t.Fatalf("expected only third query result visible, texts=%v", h.tester.Texts())
 	}
 }

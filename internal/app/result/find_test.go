@@ -8,7 +8,7 @@ import (
 )
 
 func TestAsyncFindRejectsObsoleteResults(t *testing.T) {
-	for _, change := range []string{"close tab", "replace result", "change search"} {
+	for _, change := range []string{"close tab", "replace result", "set error", "change search"} {
 		t.Run(change, func(t *testing.T) {
 			data := make([][]any, resultFindAsyncThreshold+1)
 			for i := range data {
@@ -42,6 +42,8 @@ func TestAsyncFindRejectsObsoleteResults(t *testing.T) {
 				current = nil
 			case "replace result":
 				document.SetResult(&db.QueryResult{Fields: value.Fields, Data: [][]any{{"replacement"}}})
+			case "set error":
+				document.SetError("boom", "SELECT bad")
 			case "change search":
 				module.OpenFind(document, "missing")
 			}

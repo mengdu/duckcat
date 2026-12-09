@@ -142,21 +142,14 @@ func (a *Module) resultHeaderView(c *ui.Context, tab *Document) {
 
 func (a *Module) resultErrorView(c *ui.Context, tab *Document) {
 	t := c.Theme()
-	services := c.Services()
-	ui.Scroll(c).Fill().Padding(14).Children(func() {
-		ui.Column(c).FillWidth().Padding(12).Gap(8).Radius(t.Radius).
-			Background(t.Danger.Alpha(0.08)).Border(1, t.Danger.Alpha(0.35)).
-			Role(ui.RoleAlert).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Icon(c, lucide.IconOctagonAlert).FontSize(15).TextColor(t.Danger)
-				ui.Text(c, "Query Error").FontSize(13).FontWeight(600).TextColor(t.Danger).Grow(1)
-				ui.Button(c, "Copy Error").Height(24).Padding(0, 8).OnClick(func() {
-					services.WriteClipboard(tab.QueryError)
-					c.Toast("Error copied to clipboard")
-				})
-			})
-			ui.Text(c, tab.QueryError).FontSize(13).Selectable().FillWidth()
-		})
+	ui.Scroll(c.Key("result-error")).Fill().Padding(10, 12).Selectable().Children(func() {
+		ui.Text(c, tab.QueryError).
+			Font("monospace").
+			FontSize(host.EditorFontSize).
+			TextColor(t.Danger).
+			FillWidth().
+			Shrink(0).
+			Role(ui.RoleAlert)
 	})
 }
 

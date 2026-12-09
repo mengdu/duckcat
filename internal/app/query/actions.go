@@ -77,9 +77,7 @@ func (a *Module) RunQuery(tab *Tab, runAll bool) {
 				} else {
 					errStr = err.Error()
 				}
-				t.QueryError = errStr
-				t.QueryErrorSQL = sql
-				t.ResetColumnVisibility()
+				t.SetError(errStr, sql)
 				a.Results.CloseInspectorFor(t.ID)
 			} else {
 				t.SetResult(res)

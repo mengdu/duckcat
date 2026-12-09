@@ -12,7 +12,7 @@ import (
 )
 
 // State owns one result set, including selection, search and display caches.
-// The query module publishes new data through SetResult and Clear.
+// The query module publishes new data through SetResult, SetError and Clear.
 type State struct {
 	QueryError    string
 	QueryErrorSQL string

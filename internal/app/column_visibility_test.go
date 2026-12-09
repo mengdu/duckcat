@@ -63,7 +63,7 @@ func TestRequeryResetsColumnVisibility(t *testing.T) {
 		t.Fatalf("expected re-queried column b value visible, texts=%v", h.tester.Texts())
 	}
 
-	// Reorder and hide a column again, then run a failing query: both visibility and order reset.
+	// Reorder and hide a column again, then run a failing query: result and column state reset.
 	tab.MoveColumn(2, 0)
 	if !tab.HasCustomColumnOrder() {
 		t.Fatal("expected custom column order before failing re-query")
@@ -76,7 +76,23 @@ func TestRequeryResetsColumnVisibility(t *testing.T) {
 		return !tab.Querying && tab.QueryError != ""
 	})
 	h.pump()
-	if !tab.IsColumnVisible(0) || tab.VisibleColumnCount() != 3 || tab.HasCustomColumnOrder() {
-		t.Fatalf("expected failed re-query to reset column visibility and order, visible=%d customOrder=%v", tab.VisibleColumnCount(), tab.HasCustomColumnOrder())
+	if tab.QueryResult != nil || tab.VisibleColumnCount() != 0 || tab.HasCustomColumnOrder() {
+		t.Fatalf("expected failed re-query to clear result and reset column order, result=%v visible=%d customOrder=%v",
+			tab.QueryResult != nil, tab.VisibleColumnCount(), tab.HasCustomColumnOrder())
+	}
+
+	// Subsequent valid 3-column query restores default visibility and order.
+	tab.Editor.Buffer.Set("SELECT 100 AS a, 'after_err' AS b, 300 AS c")
+	h.app.Query.RunQuery(tab, false)
+	h.waitUntil(t, 3*time.Second, func() bool {
+		return !tab.Querying && tab.QueryResult != nil
+	})
+	h.pump()
+	if tab.VisibleColumnCount() != 3 || !tab.IsColumnVisible(0) || tab.HasCustomColumnOrder() {
+		t.Fatalf("expected subsequent valid query to show all 3 columns in default order, visible=%d customOrder=%v",
+			tab.VisibleColumnCount(), tab.HasCustomColumnOrder())
+	}
+	if !h.tester.HasText("after_err") {
+		t.Fatalf("expected subsequent valid query row visible, texts=%v", h.tester.Texts())
 	}
 }

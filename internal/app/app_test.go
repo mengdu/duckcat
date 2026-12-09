@@ -39,6 +39,7 @@ func newTestHarness(t *testing.T, initialPanels ...savedquery.Panel) *testHarnes
 	}
 	t.Cleanup(func() {
 		a.Query.FlushSession()
+		a.Results.FlushExportHistory()
 		if a.DB != nil {
 			_ = a.DB.Close()
 		}
@@ -57,7 +58,7 @@ func newTestHarness(t *testing.T, initialPanels ...savedquery.Panel) *testHarnes
 		h.mu.Unlock()
 	}
 	a.SaveDialogOverride = func(opts mygo.SaveDialogOptions) (string, error) {
-		return dir + "/" + opts.DefaultPath, nil
+		return filepath.Join(dir, filepath.Base(opts.DefaultPath)), nil
 	}
 
 	h.tester = ui.NewTester(a.View, 1200, 760)

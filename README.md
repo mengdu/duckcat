@@ -22,7 +22,7 @@ Built in Go with <a href="https://github.com/egoist/mygo">MyGo</a> and <a href="
 - **Database Explorer**: Attach databases and browse schemas, tables, and columns.
 - **Query Execution**: Run SQL and cancel long-running queries.
 - **Result Inspection**: Explore results in a data grid or JSON view, search values, and inspect individual cells.
-- **Data Export**: Export query results as CSV, JSON, or NDJSON.
+- **Data Export**: Export query results as CSV, XLSX, JSON, or NDJSON.
 - **Column Renderers**: Display images, badges, and other formatted values directly in query results. See [Column Renderers](./docs/column-renderers.md).
 - **Extension Management**: Install and load DuckDB extensions from the app.
 - **Customizable Appearance**: Choose from 12 built-in themes, switch between light and dark modes, or load custom themes.

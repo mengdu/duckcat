@@ -43,6 +43,8 @@ type Host struct {
 	// Overrides let the headless UI tests supply the same services as a window.
 	DispatchOverride    func(func())
 	SaveDialogOverride  func(mygo.SaveDialogOptions) (string, error)
+	OpenPathOverride    func(string) error
+	RevealPathOverride  func(string)
 	ThemeSourceOverride func(mygo.ThemeSource)
 	InvalidateSettings  func()
 }

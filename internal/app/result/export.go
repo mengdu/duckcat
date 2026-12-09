@@ -6,11 +6,15 @@ import (
 	"duckcat/internal/components/iconbutton"
 	"duckcat/internal/components/lucide"
 	"duckcat/internal/db"
+	"duckcat/internal/savedialog"
 	"encoding/csv"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -20,10 +24,28 @@ type exportFormat uint8
 
 const (
 	exportFormatCSV exportFormat = iota
+	exportFormatXLSX
 	exportFormatJSON
 	exportFormatNDJSON
 	exportFormatSQL
 )
+
+func (f exportFormat) slug() string {
+	switch f {
+	case exportFormatCSV:
+		return "csv"
+	case exportFormatXLSX:
+		return "xlsx"
+	case exportFormatJSON:
+		return "json"
+	case exportFormatNDJSON:
+		return "ndjson"
+	case exportFormatSQL:
+		return "sql"
+	default:
+		return "file"
+	}
+}
 
 func (a *Module) exportMenuButton(c *ui.Context, tab *Document) {
 	more := iconbutton.View(c, "Export & Copy", lucide.IconDownload)
@@ -53,6 +75,9 @@ func (a *Module) exportMenuButton(c *ui.Context, tab *Document) {
 		m.Separator()
 		if m.Item("Export CSV…").Disabled(noVisibleCols).Chosen() {
 			a.exportResultsToFile(c, tab, exportFormatCSV)
+		}
+		if m.Item("Export XLSX…").Disabled(noVisibleCols).Chosen() {
+			a.exportResultsToFile(c, tab, exportFormatXLSX)
 		}
 		if m.Item("Export JSON…").Disabled(noVisibleCols).Chosen() {
 			a.exportResultsToFile(c, tab, exportFormatJSON)
@@ -310,17 +335,19 @@ func (a *Module) exportResultsToFile(c *ui.Context, tab *Document, format export
 		return
 	}
 
-	var defaultName, filterName string
+	var defaultExt, filterName string
 	var exts []string
 	switch format {
 	case exportFormatCSV:
-		defaultName, filterName, exts = tab.Title+".csv", "CSV Files", []string{"csv"}
+		defaultExt, filterName, exts = ".csv", "CSV Files", []string{"csv"}
+	case exportFormatXLSX:
+		defaultExt, filterName, exts = ".xlsx", "Excel Files", []string{"xlsx"}
 	case exportFormatJSON:
-		defaultName, filterName, exts = tab.Title+".json", "JSON Files", []string{"json"}
+		defaultExt, filterName, exts = ".json", "JSON Files", []string{"json"}
 	case exportFormatNDJSON:
-		defaultName, filterName, exts = tab.Title+".jsonl", "NDJSON Files", []string{"jsonl", "ndjson"}
+		defaultExt, filterName, exts = ".jsonl", "NDJSON Files", []string{"jsonl", "ndjson"}
 	case exportFormatSQL:
-		defaultName, filterName, exts = tab.Title+".sql", "SQL Files", []string{"sql"}
+		defaultExt, filterName, exts = ".sql", "SQL Files", []string{"sql"}
 	}
 
 	fields := slices.Clone(res.Fields)
@@ -329,14 +356,18 @@ func (a *Module) exportResultsToFile(c *ui.Context, tab *Document, format export
 	visibleCols := slices.Clone(tab.visibleCols)
 	hasProjection := len(tab.hiddenCols) > 0 || len(tab.colOrder) > 0
 	tableName := tab.Title
+	executedSQL := strings.TrimSpace(res.SQL)
+	defaultName := defaultExportFileName(tab.Title, defaultExt)
+	defaultPath := a.defaultExportPath(defaultName)
 	window := a.MainWindow
 	options := mygo.SaveDialogOptions{
-		Parent:      window,
-		Title:       "Export Results",
-		DefaultPath: defaultName,
-		Filters:     []mygo.FileFilter{{Name: filterName, Extensions: exts}},
+		Parent:            window,
+		Title:             "Export Results",
+		DefaultPath:       defaultPath,
+		CreateDirectories: true,
+		Filters:           []mygo.FileFilter{{Name: filterName, Extensions: exts}},
 	}
-	saveDialog := mygo.Dialog.Save
+	saveDialog := savedialog.Show
 	if a.SaveDialogOverride != nil {
 		saveDialog = a.SaveDialogOverride
 	}
@@ -352,28 +383,59 @@ func (a *Module) exportResultsToFile(c *ui.Context, tab *Document, format export
 		if path == "" {
 			return
 		}
+		path = ensureExportExtension(path, defaultExt)
 		if hasProjection {
 			fields, data, indices = projectVisibleExport(fields, data, indices, visibleCols)
+		}
+
+		recordID := a.ExportHistory.nextRecordID()
+		formatStr := format.slug()
+		rowCount := len(indices)
+		colCount := len(fields)
+		a.DispatchFor(window, func() {
+			a.beginExportRecord(recordID, path, formatStr, executedSQL, rowCount, colCount)
+		})
+
+		var lastReport time.Time
+		reportProgress := func(written, total int) {
+			now := time.Now()
+			if !lastReport.IsZero() && written < total && now.Sub(lastReport) < 50*time.Millisecond {
+				return
+			}
+			lastReport = now
+			a.DispatchFor(window, func() {
+				a.updateExportProgress(recordID, written, total)
+			})
 		}
 
 		f, err := os.Create(path)
 		if err == nil {
 			switch format {
 			case exportFormatCSV:
-				err = db.ExportCSV(f, fields, data, indices)
+				err = db.ExportCSVWithProgress(f, fields, data, indices, reportProgress)
+			case exportFormatXLSX:
+				err = db.ExportXLSXWithProgress(f, tableName, fields, data, indices, reportProgress)
 			case exportFormatJSON:
-				_, _, err = db.ExportJSON(f, fields, data, indices, 0)
+				_, _, err = db.ExportJSONWithProgress(f, fields, data, indices, 0, reportProgress)
 			case exportFormatNDJSON:
-				err = db.ExportNDJSON(f, fields, data, indices)
+				err = db.ExportNDJSONWithProgress(f, fields, data, indices, reportProgress)
 			case exportFormatSQL:
-				err = db.ExportSQLInserts(f, tableName, fields, data, indices)
+				err = db.ExportSQLInsertsWithProgress(f, tableName, fields, data, indices, reportProgress)
 			}
 			if cerr := f.Close(); err == nil {
 				err = cerr
 			}
 		}
 
+		var size int64
+		if err == nil {
+			if info, statErr := os.Stat(path); statErr == nil {
+				size = info.Size()
+			}
+		}
+
 		a.DispatchFor(window, func() {
+			a.finishExportRecord(recordID, path, formatStr, executedSQL, rowCount, colCount, size, err)
 			if err != nil {
 				a.ToastPending = "Export failed: " + err.Error()
 			} else {
@@ -381,4 +443,42 @@ func (a *Module) exportResultsToFile(c *ui.Context, tab *Document, format export
 			}
 		})
 	}()
+}
+
+func defaultExportFileName(title, ext string) string {
+	var b strings.Builder
+	b.Grow(len(title))
+	for _, r := range title {
+		switch {
+		case r < 0x20 || r == 0x7f:
+			b.WriteByte('_')
+		case strings.ContainsRune(`/\:*?"<>|`, r):
+			b.WriteByte('_')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	stem := strings.TrimFunc(b.String(), func(r rune) bool {
+		return r == '.' || unicode.IsSpace(r)
+	})
+	if stem == "" {
+		stem = "results"
+	}
+	if ext != "" && strings.EqualFold(filepath.Ext(stem), ext) {
+		return stem
+	}
+	return stem + ext
+}
+
+func ensureExportExtension(path, ext string) string {
+	if path == "" || ext == "" {
+		return path
+	}
+	if isExistingDir(path) {
+		return path
+	}
+	if filepath.Ext(path) != "" {
+		return path
+	}
+	return path + ext
 }

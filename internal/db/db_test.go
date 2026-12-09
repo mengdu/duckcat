@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
+	"github.com/xuri/excelize/v2"
 )
 
 func openTestDB(t *testing.T) *DB {
@@ -277,6 +278,16 @@ func TestDuckDBAllTypesAndExports(t *testing.T) {
 	if !strings.Contains(sqlBuf.String(), `INSERT INTO "test_tbl"`) {
 		t.Fatalf("unexpected SQL export: %s", sqlBuf.String())
 	}
+
+	var xlsxBuf bytes.Buffer
+	if err := ExportXLSX(&xlsxBuf, "test_tbl", res.Fields, res.Data, nil); err != nil {
+		t.Fatalf("ExportXLSX failed: %v", err)
+	}
+	xf, err := excelize.OpenReader(bytes.NewReader(xlsxBuf.Bytes()))
+	if err != nil {
+		t.Fatalf("excelize.OpenReader failed: %v", err)
+	}
+	_ = xf.Close()
 }
 
 func TestCompareValuesNullLast(t *testing.T) {

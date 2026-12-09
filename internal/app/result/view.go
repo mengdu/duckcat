@@ -242,9 +242,12 @@ func (a *Module) StatusBarView(c *ui.Context, tab *Document, actions func()) {
 		if zoom := a.CurrentZoom(); math.Abs(float64(zoom-1)) >= 0.001 {
 			a.zoomStatusButton(c, zoom, p.StatusFg)
 		}
-		if actions != nil {
-			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(actions)
-		}
+		ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+			a.exportHistoryStatusButton(c, p.StatusFg)
+			if actions != nil {
+				actions()
+			}
+		})
 	})
 }
 

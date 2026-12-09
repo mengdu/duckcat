@@ -942,7 +942,7 @@ func TestColumnsExportAndCopyRespectVisibility(t *testing.T) {
 		Host: &host.Host{
 			DispatchOverride: func(fn func()) { updates <- fn },
 			SaveDialogOverride: func(opts mygo.SaveDialogOptions) (string, error) {
-				return filepath.Join(exportDir, opts.DefaultPath), nil
+				return filepath.Join(exportDir, filepath.Base(opts.DefaultPath)), nil
 			},
 		},
 	}

@@ -61,11 +61,12 @@ type Document struct {
 	Editor   *editor.State
 }
 
-// Module owns the shared cell inspector. FindDocument resolves asynchronous
-// search results against the current workspace instead of retaining a closed tab.
+// Module owns the shared cell inspector and export history. FindDocument resolves
+// asynchronous search results against the current workspace instead of retaining a closed tab.
 type Module struct {
 	*host.Host
-	Inspector    InspectorState
-	FindDocument func(string) *Document
-	images       columnImageCache
+	Inspector     InspectorState
+	ExportHistory ExportHistoryState
+	FindDocument  func(string) *Document
+	images        columnImageCache
 }

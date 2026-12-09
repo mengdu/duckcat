@@ -90,6 +90,7 @@ func (a *App) initModules() {
 	a.Catalog = &catalog.Module{Host: h, SchemasByDB: make(map[string][]string)}
 	a.SavedQueries = &savedquery.Module{Host: h, Store: savedquery.Store{HomeDir: h.HomeDir, DB: h.DB}}
 	a.Results = &result.Module{Host: h}
+	a.Results.LoadExportHistory()
 	a.Query = &query.Module{Host: h, Catalog: a.Catalog, SavedQueries: a.SavedQueries, Results: a.Results}
 	a.Attach = &attach.Module{Host: h, Catalog: a.Catalog, OnCatalogChanged: a.Catalog.Refresh}
 	a.Extensions = &extensions.Module{Host: h}
@@ -162,6 +163,7 @@ func (a *App) Start(window *mygo.Window) {
 	window.OnClosed(func() {
 		stopScaleWatch()
 		a.Query.FlushSession()
+		a.Results.FlushExportHistory()
 		if a.MainWindow == window {
 			a.MainWindow = nil
 			a.Catalog.Loading = false

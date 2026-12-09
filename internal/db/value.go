@@ -653,17 +653,47 @@ func FormatRowJSON(fields []Field, row []any) string {
 	return string(buf)
 }
 
+// ExportProgressFunc receives periodic row progress updates during export.
+type ExportProgressFunc func(written, total int)
+
+func countValidExportRows(rows [][]any, indices []int) int {
+	if indices == nil {
+		return len(rows)
+	}
+	n := 0
+	for _, idx := range indices {
+		if idx >= 0 && idx < len(rows) {
+			n++
+		}
+	}
+	return n
+}
+
+func reportExportProgress(onProgress ExportProgressFunc, written, total int) {
+	if onProgress == nil || total <= 0 {
+		return
+	}
+	if written == total || (written > 0 && written&255 == 0) {
+		onProgress(written, total)
+	}
+}
+
 // ExportCSV writes the specified row indices (or all rows when indices is nil) as CSV.
 func ExportCSV(w io.Writer, fields []Field, rows [][]any, indices []int) error {
-	return exportDelimited(w, ',', fields, rows, indices)
+	return ExportCSVWithProgress(w, fields, rows, indices, nil)
+}
+
+// ExportCSVWithProgress writes rows as CSV while periodically invoking onProgress.
+func ExportCSVWithProgress(w io.Writer, fields []Field, rows [][]any, indices []int, onProgress ExportProgressFunc) error {
+	return exportDelimited(w, ',', fields, rows, indices, onProgress)
 }
 
 // ExportTSV writes the specified row indices as TSV.
 func ExportTSV(w io.Writer, fields []Field, rows [][]any, indices []int) error {
-	return exportDelimited(w, '\t', fields, rows, indices)
+	return exportDelimited(w, '\t', fields, rows, indices, nil)
 }
 
-func exportDelimited(w io.Writer, comma rune, fields []Field, rows [][]any, indices []int) error {
+func exportDelimited(w io.Writer, comma rune, fields []Field, rows [][]any, indices []int, onProgress ExportProgressFunc) error {
 	cw := csv.NewWriter(w)
 	cw.Comma = comma
 
@@ -685,11 +715,15 @@ func exportDelimited(w io.Writer, comma rune, fields []Field, rows [][]any, indi
 		return cw.Write(rec)
 	}
 
+	total := countValidExportRows(rows, indices)
+	written := 0
 	if indices == nil {
 		for _, row := range rows {
 			if err := writeRow(row); err != nil {
 				return err
 			}
+			written++
+			reportExportProgress(onProgress, written, total)
 		}
 	} else {
 		for _, idx := range indices {
@@ -697,6 +731,8 @@ func exportDelimited(w io.Writer, comma rune, fields []Field, rows [][]any, indi
 				if err := writeRow(rows[idx]); err != nil {
 					return err
 				}
+				written++
+				reportExportProgress(onProgress, written, total)
 			}
 		}
 	}
@@ -707,7 +743,12 @@ func exportDelimited(w io.Writer, comma rune, fields []Field, rows [][]any, indi
 
 // ExportJSON writes the selected rows as a pretty-printed JSON array.
 func ExportJSON(w io.Writer, fields []Field, rows [][]any, indices []int, limit int) (truncated bool, written int, err error) {
-	items := collectRowMaps(fields, rows, indices, limit, &truncated)
+	return ExportJSONWithProgress(w, fields, rows, indices, limit, nil)
+}
+
+// ExportJSONWithProgress writes rows as a pretty-printed JSON array while periodically invoking onProgress.
+func ExportJSONWithProgress(w io.Writer, fields []Field, rows [][]any, indices []int, limit int, onProgress ExportProgressFunc) (truncated bool, written int, err error) {
+	items := collectRowMaps(fields, rows, indices, limit, &truncated, onProgress)
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
@@ -719,13 +760,22 @@ func ExportJSON(w io.Writer, fields []Field, rows [][]any, indices []int, limit 
 
 // ExportNDJSON writes the selected rows as newline-delimited JSON objects.
 func ExportNDJSON(w io.Writer, fields []Field, rows [][]any, indices []int) error {
+	return ExportNDJSONWithProgress(w, fields, rows, indices, nil)
+}
+
+// ExportNDJSONWithProgress writes rows as NDJSON while periodically invoking onProgress.
+func ExportNDJSONWithProgress(w io.Writer, fields []Field, rows [][]any, indices []int, onProgress ExportProgressFunc) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
+	total := countValidExportRows(rows, indices)
+	written := 0
 	if indices == nil {
 		for _, row := range rows {
 			if err := enc.Encode(BuildRowMap(fields, row)); err != nil {
 				return err
 			}
+			written++
+			reportExportProgress(onProgress, written, total)
 		}
 		return nil
 	}
@@ -734,34 +784,36 @@ func ExportNDJSON(w io.Writer, fields []Field, rows [][]any, indices []int) erro
 			if err := enc.Encode(BuildRowMap(fields, rows[idx])); err != nil {
 				return err
 			}
+			written++
+			reportExportProgress(onProgress, written, total)
 		}
 	}
 	return nil
 }
 
-func collectRowMaps(fields []Field, rows [][]any, indices []int, limit int, truncated *bool) []map[string]any {
-	total := len(rows)
-	if indices != nil {
-		total = len(indices)
-	}
-	capN := total
-	if limit > 0 && capN > limit {
-		capN = limit
+func collectRowMaps(fields []Field, rows [][]any, indices []int, limit int, truncated *bool, onProgress ExportProgressFunc) []map[string]any {
+	total := countValidExportRows(rows, indices)
+	if limit > 0 && total > limit {
+		total = limit
 		if truncated != nil {
 			*truncated = true
 		}
 	}
-	out := make([]map[string]any, 0, capN)
+	out := make([]map[string]any, 0, total)
 	if indices == nil {
-		for i := range capN {
+		for i := range total {
 			out = append(out, BuildRowMap(fields, rows[i]))
+			reportExportProgress(onProgress, len(out), total)
 		}
 		return out
 	}
-	for i := range capN {
-		idx := indices[i]
+	for _, idx := range indices {
+		if len(out) >= total {
+			break
+		}
 		if idx >= 0 && idx < len(rows) {
 			out = append(out, BuildRowMap(fields, rows[idx]))
+			reportExportProgress(onProgress, len(out), total)
 		}
 	}
 	return out
@@ -820,6 +872,11 @@ func ExportMarkdown(w io.Writer, fields []Field, rows [][]any, indices []int) er
 
 // ExportSQLInserts writes rows as SQL INSERT statements.
 func ExportSQLInserts(w io.Writer, tableName string, fields []Field, rows [][]any, indices []int) error {
+	return ExportSQLInsertsWithProgress(w, tableName, fields, rows, indices, nil)
+}
+
+// ExportSQLInsertsWithProgress writes rows as SQL INSERT statements while periodically invoking onProgress.
+func ExportSQLInsertsWithProgress(w io.Writer, tableName string, fields []Field, rows [][]any, indices []int, onProgress ExportProgressFunc) error {
 	if len(fields) == 0 {
 		return nil
 	}
@@ -874,11 +931,15 @@ func ExportSQLInserts(w io.Writer, tableName string, fields []Field, rows [][]an
 		return err
 	}
 
+	total := countValidExportRows(rows, indices)
+	written := 0
 	if indices == nil {
 		for _, r := range rows {
 			if err := writeRow(r); err != nil {
 				return err
 			}
+			written++
+			reportExportProgress(onProgress, written, total)
 		}
 	} else {
 		for _, idx := range indices {
@@ -886,6 +947,8 @@ func ExportSQLInserts(w io.Writer, tableName string, fields []Field, rows [][]an
 				if err := writeRow(rows[idx]); err != nil {
 					return err
 				}
+				written++
+				reportExportProgress(onProgress, written, total)
 			}
 		}
 	}

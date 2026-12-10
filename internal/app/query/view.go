@@ -165,13 +165,20 @@ func (a *Module) queryToolbarView(c *ui.Context, tab *Tab) {
 			tab.Schema = choice
 		})
 
+		hasSelection := tab.Editor != nil && !tab.Editor.Selection().Empty()
+		runIcon := lucide.IconPlay
+		runTooltip := "Run Selection or All (⌘R)"
+		if hasSelection {
+			runIcon = lucide.IconPlaySelection
+			runTooltip = "Run Selection (⌘R)"
+		}
 		runBtn := ui.PrimaryButton(c, "").Height(24).Padding(0, 10).Gap(5).
 			Disabled(tab.Querying).
-			Tooltip("Run Selection or All (⌘R)").
+			Tooltip(runTooltip).
 			Label("Run").
 			OnClick(func() { a.RunQuery(tab, false) })
 		runBtn.Children(func() {
-			ui.Icon(c, lucide.IconPlay).FontSize(12)
+			ui.Icon(c, runIcon).FontSize(12)
 			ui.Text(c, "Run").FontSize(12).FontWeight(600).SingleLine()
 		})
 

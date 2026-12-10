@@ -384,17 +384,29 @@ func (s *State) handlePointerMove(c *ui.Context, ev ui.InputEvent, cfg Config) b
 		s.syncViewport()
 		return true
 	case dragSelectCols:
+		// Edge auto-scroll horizontally without disturbing vertical scroll.
+		if x < s.rowHeaderW {
+			s.ScrollX -= 16
+		} else if x > s.viewW {
+			s.ScrollX += 16
+		}
+		s.syncViewport()
 		col := s.HitCol(x - s.rowHeaderW + s.ScrollX)
 		if col >= 0 {
 			s.SelectColumn(col, s.drag.anchorCol)
-			s.EnsureVisible(0, col)
 		}
 		return true
 	case dragSelectRows:
+		// Edge auto-scroll vertically without disturbing horizontal scroll.
+		if y < s.headerH {
+			s.ScrollY -= 16
+		} else if y > s.viewH {
+			s.ScrollY += 16
+		}
+		s.syncViewport()
 		row := s.HitRow(y - s.headerH + s.ScrollY)
 		if row >= 0 {
 			s.SelectRow(row, s.drag.anchorRow)
-			s.EnsureVisible(row, 0)
 		}
 		return true
 	case dragSelectCells:

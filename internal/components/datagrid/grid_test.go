@@ -303,3 +303,151 @@ func TestScrollToMatchHeaderRowCell(t *testing.T) {
 		t.Fatalf("row-number ScrollToMatch changed ScrollX from %.1f to %.1f", savedX, s.ScrollX)
 	}
 }
+
+func TestFullRowColumnAndAllSelectionPreservesScroll(t *testing.T) {
+	const rowCount = 200
+	const colCount = 20
+
+	cols := make([]ColumnDef, colCount)
+	for i := range cols {
+		cols[i] = ColumnDef{Name: fmt.Sprintf("c%d", i), DefaultWidth: 100}
+	}
+
+	var s State
+	s.Reset(rowCount, cols)
+
+	tester := ui.NewTester(func(c *ui.Context) {
+		View(c, &s, Config{
+			RowCount:         rowCount,
+			Columns:          cols,
+			BorderWidth:      0.5,
+			HeaderHeight:     25,
+			DefaultRowHeight: 24,
+			RenderCell:       func(c *ui.Context, row, col int) {},
+		})
+	}, 500, 300)
+	tester.Frame()
+
+	// 1. Full-column selection (click + micro-jitter and drag within viewport).
+	s.ScrollX = 240
+	s.ScrollY = 600
+	tester.Frame()
+
+	startCol := s.HitCol(20 + s.ScrollX)
+	endCol := s.HitCol(200 + s.ScrollX)
+	tester.Press(s.rowHeaderW+20, 12)
+	tester.Move(s.rowHeaderW+22, 12)
+	tester.Move(s.rowHeaderW+200, 12)
+	tester.Release(s.rowHeaderW+200, 12)
+	tester.Frame()
+
+	wantColSel := SelectionRange{TX: startCol, TY: 0, BX: endCol, BY: rowCount - 1}
+	if !s.HasSelection || s.Selection != wantColSel {
+		t.Fatalf("full-column drag selection = %+v (has=%v), want %+v", s.Selection, s.HasSelection, wantColSel)
+	}
+	if s.ScrollX != 240 || s.ScrollY != 600 {
+		t.Fatalf("full-column drag inside viewport moved scroll to (%.1f, %.1f), want (240.0, 600.0)", s.ScrollX, s.ScrollY)
+	}
+
+	// 2. Full-column drag past viewport edges scrolls horizontally only, preserving ScrollY.
+	tester.Press(s.rowHeaderW+100, 12)
+	tester.Move(s.viewW+10, 12)
+	if s.ScrollX <= 240 {
+		t.Fatalf("expected dragging past right edge to increase ScrollX from 240, got %.1f", s.ScrollX)
+	}
+	if s.ScrollY != 600 {
+		t.Fatalf("dragging column header past right edge changed ScrollY to %.1f, want 600.0", s.ScrollY)
+	}
+	afterRight := s.ScrollX
+	tester.Move(s.rowHeaderW-10, 12)
+	if s.ScrollX >= afterRight {
+		t.Fatalf("expected dragging past left edge to decrease ScrollX from %.1f, got %.1f", afterRight, s.ScrollX)
+	}
+	if s.ScrollY != 600 {
+		t.Fatalf("dragging column header past left edge changed ScrollY to %.1f, want 600.0", s.ScrollY)
+	}
+	tester.Release(s.rowHeaderW-10, 12)
+	tester.Frame()
+
+	// 3. Full-row selection (click + micro-jitter and drag within viewport).
+	s.ScrollX = 350
+	s.ScrollY = 500
+	tester.Frame()
+
+	startRow := s.HitRow(10 + s.ScrollY)
+	endRow := s.HitRow(70 + s.ScrollY)
+	tester.Press(20, s.headerH+10)
+	tester.Move(20, s.headerH+12)
+	tester.Move(20, s.headerH+70)
+	tester.Release(20, s.headerH+70)
+	tester.Frame()
+
+	wantRowSel := SelectionRange{TX: 0, TY: startRow, BX: colCount - 1, BY: endRow}
+	if !s.HasSelection || s.Selection != wantRowSel {
+		t.Fatalf("full-row drag selection = %+v (has=%v), want %+v", s.Selection, s.HasSelection, wantRowSel)
+	}
+	if s.ScrollX != 350 || s.ScrollY != 500 {
+		t.Fatalf("full-row drag inside viewport moved scroll to (%.1f, %.1f), want (350.0, 500.0)", s.ScrollX, s.ScrollY)
+	}
+
+	// 4. Full-row drag past viewport edges scrolls vertically only, preserving ScrollX.
+	tester.Press(20, s.headerH+50)
+	tester.Move(20, s.viewH+10)
+	if s.ScrollY <= 500 {
+		t.Fatalf("expected dragging past bottom edge to increase ScrollY from 500, got %.1f", s.ScrollY)
+	}
+	if s.ScrollX != 350 {
+		t.Fatalf("dragging row header past bottom edge changed ScrollX to %.1f, want 350.0", s.ScrollX)
+	}
+	afterBottom := s.ScrollY
+	tester.Move(20, s.headerH-10)
+	if s.ScrollY >= afterBottom {
+		t.Fatalf("expected dragging past top edge to decrease ScrollY from %.1f, got %.1f", afterBottom, s.ScrollY)
+	}
+	if s.ScrollX != 350 {
+		t.Fatalf("dragging row header past top edge changed ScrollX to %.1f, want 350.0", s.ScrollX)
+	}
+	tester.Release(20, s.headerH-10)
+	tester.Frame()
+
+	// 5. Select all (corner click with micro-move, Cmd+A, and "selectAll" command) preserves scroll.
+	wantAll := SelectionRange{TX: 0, TY: 0, BX: colCount - 1, BY: rowCount - 1}
+
+	s.ScrollX = 350
+	s.ScrollY = 500
+	s.ClearSelection()
+	tester.Frame()
+
+	tester.Press(10, 10)
+	tester.Move(12, 12)
+	tester.Release(12, 12)
+	tester.Frame()
+	if !s.HasSelection || s.Selection != wantAll {
+		t.Fatalf("corner SelectAll selection = %+v (has=%v), want %+v", s.Selection, s.HasSelection, wantAll)
+	}
+	if s.ScrollX != 350 || s.ScrollY != 500 {
+		t.Fatalf("corner SelectAll moved scroll to (%.1f, %.1f), want (350.0, 500.0)", s.ScrollX, s.ScrollY)
+	}
+
+	s.ClearSelection()
+	tester.Frame()
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Frame()
+	if !s.HasSelection || s.Selection != wantAll {
+		t.Fatalf("Cmd+A selection = %+v (has=%v), want %+v", s.Selection, s.HasSelection, wantAll)
+	}
+	if s.ScrollX != 350 || s.ScrollY != 500 {
+		t.Fatalf("Cmd+A SelectAll moved scroll to (%.1f, %.1f), want (350.0, 500.0)", s.ScrollX, s.ScrollY)
+	}
+
+	s.ClearSelection()
+	tester.Frame()
+	tester.Command("selectAll")
+	tester.Frame()
+	if !s.HasSelection || s.Selection != wantAll {
+		t.Fatalf("selectAll command selection = %+v (has=%v), want %+v", s.Selection, s.HasSelection, wantAll)
+	}
+	if s.ScrollX != 350 || s.ScrollY != 500 {
+		t.Fatalf("selectAll command moved scroll to (%.1f, %.1f), want (350.0, 500.0)", s.ScrollX, s.ScrollY)
+	}
+}

@@ -729,7 +729,8 @@ func (a *Module) columnsMenuButton(c *ui.Context, tab *Document) {
 								if typeCol.A == 0 {
 									typeCol = t.TextMuted.Alpha(0.65)
 								}
-								ui.Text(c, field.Type).FontSize(10.5).TextColor(typeCol).
+								shortType, _ := formatCompactColumnType(field.Type, 40)
+								ui.Text(c, shortType).FontSize(10.5).TextColor(typeCol).
 									SingleLine().Shrink(3).MinWidth(0)
 							}
 							ui.Box(c).Grow(1).MinWidth(0)

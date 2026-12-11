@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestResultHeaderSummary(t *testing.T) {
@@ -396,5 +397,98 @@ func TestSetErrorResetsResultState(t *testing.T) {
 	}
 	if doc.ViewMode != 1 {
 		t.Fatalf("expected ViewMode preserved across SetError, got %d", doc.ViewMode)
+	}
+}
+
+func TestStatusBarLongColumnTypeTruncatedAndKeepsButtonsVisible(t *testing.T) {
+	// Unit checks for formatCompactColumnType.
+	for _, tc := range []struct {
+		raw       string
+		maxRunes  int
+		wantTrunc bool
+		wantEnd   string
+	}{
+		{"JSON", 36, false, "JSON"},
+		{"DECIMAL(10,2)", 36, false, "DECIMAL(10,2)"},
+		{"STRUCT(a BIGINT, b VARCHAR, c VARCHAR, d VARCHAR, e VARCHAR)[]", 36, true, "…)[]"},
+		{"STRUCT(a BIGINT, b VARCHAR, c VARCHAR, d VARCHAR, e VARCHAR)", 36, true, "…)"},
+		{strings.Repeat("LONG_TYPE_", 10), 24, true, "…"},
+	} {
+		got, trunc := formatCompactColumnType(tc.raw, tc.maxRunes)
+		if trunc != tc.wantTrunc || !strings.HasSuffix(got, tc.wantEnd) {
+			t.Fatalf("formatCompactColumnType(%q, %d) = (%q, %v), want trunc=%v suffix=%q",
+				tc.raw, tc.maxRunes, got, trunc, tc.wantTrunc, tc.wantEnd)
+		}
+	}
+
+	longStructType := "STRUCT(" + strings.Repeat("field_name_x VARCHAR, ", 25) + "tail BIGINT)[][]"
+	for _, tc := range []struct {
+		name string
+		winW int
+	}{
+		{"900px", 900},
+		{"520px", 520},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := &Document{
+				State:  &State{},
+				ID:     "long-type-status",
+				Editor: &editor.State{Buffer: editor.NewBuffer("SELECT * FROM read_json('ssq.json')")},
+			}
+			doc.SetResult(&db.QueryResult{
+				SQL:    "SELECT * FROM read_json('~/work/crm-api/tmp/双色球.json')",
+				Fields: []db.Field{{Name: "items", Type: longStructType}},
+				Data:   [][]any{{"x"}},
+			})
+			doc.Grid.SelectCell(0, 0, false)
+			module := &Module{Host: &host.Host{}}
+
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Fill().Children(func() {
+					ui.Box(c).Grow(1).MinHeight(0)
+					module.StatusBarView(c, doc, func() {
+						ui.Button(c, "Split").Label("Trailing action").Height(20)
+					})
+				})
+			}, tc.winW, 120)
+			tt.Frame()
+
+			display, tip := doc.gridSelectionSummary()
+			if !strings.HasSuffix(display, "…)[][])") || tip == "" {
+				t.Fatalf("expected truncated summary with tooltip, got display=%q tip=%q", display, tip)
+			}
+
+			statsRect, ok := tt.Find(display)
+			if !ok {
+				t.Fatalf("selection summary %q not found in texts=%v", display, tt.Texts())
+			}
+			if statsRect.W > 300.5 {
+				t.Fatalf("expected selection summary width <= 300, got %.1f", statsRect.W)
+			}
+
+			maxW := float32(tc.winW)
+			lnRect, ok := tt.Find("Ln 1, Col 1")
+			if !ok {
+				t.Fatalf("cursor position Ln 1, Col 1 not found in texts=%v", tt.Texts())
+			}
+			if lnRect.X < 0 || lnRect.X+lnRect.W > maxW {
+				t.Fatalf("Ln 1, Col 1 pushed out of bounds [0, %d]: %+v", tc.winW, lnRect)
+			}
+
+			btnRect, ok := tt.Find("Trailing action")
+			if !ok {
+				t.Fatalf("trailing action button not found")
+			}
+			if btnRect.X < 0 || btnRect.X+btnRect.W > maxW {
+				t.Fatalf("trailing button pushed out of bounds [0, %d]: %+v", tc.winW, btnRect)
+			}
+
+			if tc.winW >= 900 {
+				sqlRect, ok := tt.Find("Executed SQL")
+				if !ok || sqlRect.W <= 0 {
+					t.Fatalf("expected Executed SQL visible at %dpx, ok=%v rect=%+v", tc.winW, ok, sqlRect)
+				}
+			}
+		})
 	}
 }

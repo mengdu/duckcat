@@ -10,6 +10,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -228,8 +229,12 @@ func (a *Module) StatusBarView(c *ui.Context, tab *Document, actions func()) {
 			}
 		})
 
-		if stats := tab.gridSelectionSummary(); stats != "" {
-			ui.Text(c, stats).FontSize(11).TextColor(p.StatusFg).SingleLine().Shrink(0)
+		if stats, tip := tab.gridSelectionSummary(); stats != "" {
+			el := ui.Text(c, stats).FontSize(11).TextColor(p.StatusFg).
+				SingleLine().MaxWidth(300).Shrink(1).MinWidth(0)
+			if tip != "" {
+				el.Tooltip(tip)
+			}
 		}
 
 		if tab.Editor != nil {
@@ -281,22 +286,55 @@ func (a *Module) zoomStatusButton(c *ui.Context, zoom float32, fg ui.Color) {
 	}, frosted.MenuButtonOptions(ui.AnchorTopEnd, ui.AnchorBottomEnd))
 }
 
-func (tab *State) gridSelectionSummary() string {
+func formatCompactColumnType(colType string, maxRunes int) (string, bool) {
+	colType = strings.TrimSpace(colType)
+	if maxRunes <= 0 || utf8.RuneCountInString(colType) <= maxRunes {
+		return colType, false
+	}
+	core := colType
+	for strings.HasSuffix(core, "[]") {
+		core = core[:len(core)-2]
+	}
+	arraySuffix := colType[len(core):]
+	if strings.ContainsRune(core, '(') && strings.HasSuffix(core, ")") {
+		budget := maxRunes - utf8.RuneCountInString(arraySuffix) - 2
+		if budget >= 4 {
+			prefix, _ := db.FormatDisplayCellPrefix(core, "", budget)
+			return prefix + "…)" + arraySuffix, true
+		}
+	}
+	prefix, _ := db.FormatDisplayCellPrefix(colType, "", max(1, maxRunes-1))
+	return prefix + "…", true
+}
+
+func (tab *State) gridSelectionSummary() (display, tooltip string) {
 	res := tab.QueryResult
 	if res == nil || len(res.Fields) == 0 || tab.ViewMode != 0 || !tab.Grid.HasSelection {
-		return ""
+		return "", ""
 	}
 	tab.ensureVisibleColumns()
 	sel := tab.Grid.Selection
 	if sel.TY < 0 || sel.BY >= len(tab.Rows) || sel.TX < 0 || sel.BX >= len(tab.visibleCols) {
-		return ""
+		return "", ""
 	}
 	numRows := sel.BY - sel.TY + 1
 	numCols := sel.BX - sel.TX + 1
 	if numRows == 1 && numCols == 1 {
 		origRow := tab.Rows[sel.TY]
 		colIdx := tab.visibleCols[sel.TX]
-		return fmt.Sprintf("Row %d · %s (%s)", origRow+1, res.Fields[colIdx].Name, res.Fields[colIdx].Type)
+		colName := res.Fields[colIdx].Name
+		colType := res.Fields[colIdx].Type
+		shortName, nameTruncated := db.FormatDisplayCellPrefix(colName, "", 40)
+		if nameTruncated {
+			shortName += "…"
+		}
+		shortType, typeTruncated := formatCompactColumnType(colType, 36)
+		display = fmt.Sprintf("Row %d · %s (%s)", origRow+1, shortName, shortType)
+		if nameTruncated || typeTruncated {
+			full := fmt.Sprintf("Row %d · %s (%s)", origRow+1, colName, colType)
+			tooltip = db.FormatDisplayCellPreview(full, "", gridTooltipPreviewMaxRunes)
+		}
+		return display, tooltip
 	}
 
 	var count int
@@ -315,7 +353,7 @@ func (tab *State) gridSelectionSummary() string {
 	}
 	base := fmt.Sprintf("%d×%d cells", numRows, numCols)
 	if count > 0 {
-		return fmt.Sprintf("%s · Sum %.4g · Avg %.4g", base, sum, sum/float64(count))
+		return fmt.Sprintf("%s · Sum %.4g · Avg %.4g", base, sum, sum/float64(count)), ""
 	}
-	return base
+	return base, ""
 }

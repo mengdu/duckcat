@@ -89,7 +89,7 @@ func buildGridColumns(res *db.QueryResult) []datagrid.ColumnDef {
 		}
 		cols[i] = datagrid.ColumnDef{
 			Name:         rule.Name,
-			Type:         field.Type,
+			Type:         db.FormatDisplayCellPreview(field.Type, "", gridTooltipPreviewMaxRunes),
 			DefaultWidth: w,
 			Icon:         duckdbtypesicon.ForType(field.Type),
 			Align:        align,

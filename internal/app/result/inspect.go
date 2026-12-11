@@ -432,7 +432,11 @@ func (a *Module) cellInspectorFooterView(c *ui.Context, d *InspectorState) {
 		ui.Text(c, fmt.Sprintf("Row %d", d.rowNum)).FontSize(11).TextColor(t.TextMuted).SingleLine()
 		if d.colType != "" {
 			ui.Text(c, "·").FontSize(11).TextColor(t.TextMuted)
-			ui.Text(c, d.colType).FontSize(11).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+			shortType, typeTruncated := formatCompactColumnType(d.colType, 64)
+			typeEl := ui.Text(c, shortType).FontSize(11).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+			if typeTruncated {
+				typeEl.Tooltip(db.FormatDisplayCellPreview(d.colType, "", gridTooltipPreviewMaxRunes))
+			}
 		} else {
 			ui.Box(c).Grow(1)
 		}

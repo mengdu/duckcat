@@ -25,11 +25,6 @@ type FlatRow struct {
 	Expanded  bool
 	Remaining int
 	ShowNext  int
-
-	// ancestorLines tracks branches continuing past this subtree, excluding
-	// the immediate parent. lastChild ends the parent's branch at this row.
-	ancestorLines []bool
-	lastChild     bool
 }
 
 // RowKey provides a stable, comparable item key for ui.List.
@@ -330,19 +325,17 @@ func findNodeByPath(node *Node, path string) *Node {
 
 func (rs *rootState) rebuildFlat(rootIdx, defaultShowItems int) {
 	rs.flat = rs.flat[:0]
-	rs.appendNode(rootIdx, rs.root, defaultShowItems, nil, true)
+	rs.appendNode(rootIdx, rs.root, defaultShowItems)
 }
 
-func (rs *rootState) appendNode(rootIdx int, node *Node, defaultShowItems int, ancestorLines []bool, lastChild bool) {
+func (rs *rootState) appendNode(rootIdx int, node *Node, defaultShowItems int) {
 	expanded := node.Expandable() && rs.expanded[node.Path]
 	rs.flat = append(rs.flat, FlatRow{
-		Kind:          RowNode,
-		RootIndex:     rootIdx,
-		Node:          node,
-		Depth:         node.Depth,
-		Expanded:      expanded,
-		ancestorLines: ancestorLines,
-		lastChild:     lastChild,
+		Kind:      RowNode,
+		RootIndex: rootIdx,
+		Node:      node,
+		Depth:     node.Depth,
+		Expanded:  expanded,
 	})
 	if !expanded {
 		return
@@ -355,24 +348,18 @@ func (rs *rootState) appendNode(rootIdx int, node *Node, defaultShowItems int, a
 	shown := min(node.ChildLen, limit)
 	children := node.EnsureChildrenLimit(shown)
 	shown = min(len(children), shown)
-	childLines := ancestorLines
-	if node.Depth > 0 {
-		childLines = append(slices.Clone(ancestorLines), !lastChild)
-	}
 	for i := 0; i < shown; i++ {
-		rs.appendNode(rootIdx, children[i], defaultShowItems, childLines, i == node.ChildLen-1)
+		rs.appendNode(rootIdx, children[i], defaultShowItems)
 	}
 	if shown < node.ChildLen {
 		remaining := node.ChildLen - shown
 		rs.flat = append(rs.flat, FlatRow{
-			Kind:          RowLoadMore,
-			RootIndex:     rootIdx,
-			Node:          node,
-			Depth:         node.Depth + 1,
-			Remaining:     remaining,
-			ShowNext:      min(remaining, defaultShowItems),
-			ancestorLines: childLines,
-			lastChild:     true,
+			Kind:      RowLoadMore,
+			RootIndex: rootIdx,
+			Node:      node,
+			Depth:     node.Depth + 1,
+			Remaining: remaining,
+			ShowNext:  min(remaining, defaultShowItems),
 		})
 	}
 }

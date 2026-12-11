@@ -2,10 +2,11 @@ package objectviewer
 
 import "github.com/egoist/mygo/ui"
 
-// Pre-parsed SVG icons inspired by @lanyue/react-object-viewer.
+// Pre-parsed SVG icons copied from @lanyue/react-object-viewer.
 var (
-	IconArrowRight = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="10" viewBox="0 0 8 10"><path d="M2 1.5l4.5 3.5L2 8.5V1.5z" fill="currentColor"/></svg>`))
-	IconArrowDown  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="8" viewBox="0 0 10 8"><path d="M1.5 2L5 6.5 8.5 2H1.5z" fill="currentColor"/></svg>`))
+	IconArrowRight = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="7" height="7" viewBox="0 0 7 7"><path transform="translate(1 0)" d="M4.64 2.732l-3-2.5A1 1 0 0 0 0 1v5a1 1 0 0 0 1.64.768l3-2.5a1 1 0 0 0 0-1.536z" fill="currentColor" fill-rule="evenodd" opacity=".675"/></svg>`))
+	IconArrowDown  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="7" height="7" viewBox="0 0 7 7"><path transform="translate(7 1) rotate(90)" d="M4.64 2.732l-3-2.5A1 1 0 0 0 0 1v5a1 1 0 0 0 1.64.768l3-2.5a1 1 0 0 0 0-1.536z" fill="currentColor" fill-rule="evenodd" opacity=".675"/></svg>`))
+	IconEllipsis   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" fill="currentColor"><path d="M8 256a56 56 0 1 1 112 0A56 56 0 1 1 8 256zm160 0a56 56 0 1 1 112 0 56 56 0 1 1 -112 0zm216-56a56 56 0 1 1 0 112 56 56 0 1 1 0-112z"/></svg>`))
 
 	IconObject = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16"><path d="M16 12a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4" fill="#7e91ff"/><path d="M13.1 7.31l-1.15-.5V5.3A2.21 2.21 0 0 0 9.6 3.15a.75.75 0 0 0 0 1.5c.26 0 .86.08.86.65v2a.75.75 0 0 0 .44.7.75.75 0 0 0-.45.69v2c0 .3-.17.66-.85.66a.75.75 0 1 0 0 1.5 2.18 2.18 0 0 0 2.35-2.15V9.19l1.15-.5a.75.75 0 0 0 0-1.37zM5.55 7.3v-2c0-.57.6-.65.86-.65a.75.75 0 0 0 0-1.5A2.21 2.21 0 0 0 4.05 5.3v1.51l-1.15.5a.75.75 0 0 0 0 1.38l1.15.5v1.51a2.18 2.18 0 0 0 2.35 2.15.75.75 0 0 0 0-1.5c-.68 0-.84-.36-.85-.65v-2A.75.75 0 0 0 5.1 8a.75.75 0 0 0 .45-.7z" fill="#ffffff"/></svg>`))
 	IconArray  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16"><path d="M12 16H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4z" fill="#ff9800"/><path d="M6.7 12.65h-2a.75.75 0 0 1-.75-.75v-7a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 0 1.5H5.45v5.5H6.7a.75.75 0 1 1 0 1.5zM11.7 12.65h-2a.75.75 0 0 1 0-1.5h1.25v-5.5H9.7a.75.75 0 0 1 0-1.5h2a.75.75 0 0 1 .75.75v7a.75.75 0 0 1-.75.75z" fill="#ffffff"/></svg>`))

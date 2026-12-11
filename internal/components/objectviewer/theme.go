@@ -29,7 +29,7 @@ func DefaultPalette(t *ui.Theme) Palette {
 		return Palette{
 			Background:         t.Background,
 			RowHover:           ui.RGBA(255, 255, 255, 0.05),
-			IndentLine:         ui.RGBA(255, 255, 255, 0.14),
+			IndentLine:         ui.RGBA(255, 255, 255, 0.18),
 			Arrow:              ui.Hex("#9a9aa6"),
 			Name:               ui.Hex("#9a9aa6"),
 			Property:           ui.Hex("#e06c75"),
@@ -53,7 +53,7 @@ func DefaultPalette(t *ui.Theme) Palette {
 	return Palette{
 		Background:         bg,
 		RowHover:           ui.RGBA(0, 0, 0, 0.045),
-		IndentLine:         ui.RGBA(0, 0, 0, 0.16),
+		IndentLine:         ui.RGBA(0, 0, 0, 0.20),
 		Arrow:              ui.Hex("#8b8b96"),
 		Name:               ui.Hex("#6c6c79"),
 		Property:           ui.Hex("#38313a"),

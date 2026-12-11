@@ -3,7 +3,6 @@ package objectviewer
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -11,38 +10,140 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestIndentBranchesFollowVisibleSiblings(t *testing.T) {
+func TestIndentLinesAndIconsMatchReactObjectViewer(t *testing.T) {
+	for name, icon := range map[string]*ui.SVG{
+		"IconArrowRight": IconArrowRight,
+		"IconArrowDown":  IconArrowDown,
+		"IconEllipsis":   IconEllipsis,
+	} {
+		if got := icon.Unsupported(); len(got) != 0 {
+			t.Fatalf("%s has unsupported SVG features: %v", name, got)
+		}
+	}
+
 	cfg := Config{
-		Count: 1, ExpandLevel: 3, DefaultShowItems: 1,
+		Count:            1,
+		ExpandLevel:      1,
+		DefaultShowItems: 3,
+		ShowIcon:         true,
+		ShowIndentLine:   true,
 		Root: func(int) (string, any) {
-			return "root", OrderedObject{Entries: []Entry{
-				{Key: "first", Value: OrderedObject{Entries: []Entry{{Key: "x", Value: 1}}}},
-				{Key: "last", Value: OrderedObject{Entries: []Entry{{Key: "y", Value: 2}}}},
+			return "Data", OrderedObject{Entries: []Entry{
+				{Key: "string", Value: "hello"},
+				{Key: "object", Value: OrderedObject{Entries: []Entry{
+					{Key: "a", Value: 1},
+					{Key: "b", Value: true},
+				}}},
+				{Key: "array", Value: []any{1, 2, 3}},
+				{Key: "tail1", Value: "x"},
+				{Key: "tail2", Value: "y"},
 			}}
 		},
 	}
 	var st State
-	st.sync(cfg)
-	check := func(index int, last bool, ancestors ...bool) {
-		t.Helper()
-		row := st.RowAt(index, cfg)
-		if row.lastChild != last || !slices.Equal(row.ancestorLines, ancestors) {
-			t.Fatalf("row %d (%s): last=%v ancestors=%v, want last=%v ancestors=%v", index, row.Node.Key, row.lastChild, row.ancestorLines, last, ancestors)
+	tt := ui.NewTester(func(c *ui.Context) {
+		View(c, &st, cfg)
+	}, 520, 320)
+	tt.Frame()
+	if err := tt.Click("Expand object"); err != nil {
+		t.Fatalf("click Expand object: %v", err)
+	}
+	tt.Frame()
+
+	rootFold, ok := tt.Find("Expand Data")
+	if !ok {
+		rootFold, ok = tt.Find("Collapse Data")
+	}
+	if !ok {
+		t.Fatalf("missing root fold button, texts=%v", tt.Texts())
+	}
+	objFold, ok := tt.Find("Collapse object")
+	if !ok {
+		t.Fatalf("missing expanded object fold button, texts=%v", tt.Texts())
+	}
+	arrFold, ok := tt.Find("Expand array")
+	if !ok {
+		t.Fatalf("missing collapsed array fold button, texts=%v", tt.Texts())
+	}
+	strRow, ok := tt.Find("string")
+	if !ok {
+		t.Fatalf("missing leaf string row, texts=%v", tt.Texts())
+	}
+	aRow, ok := tt.Find("a")
+	if !ok {
+		t.Fatalf("missing nested leaf row a, texts=%v", tt.Texts())
+	}
+	moreBtn, ok := tt.Find("Show 2 more")
+	if !ok {
+		t.Fatalf("missing Load More button, texts=%v", tt.Texts())
+	}
+
+	img := tt.Image()
+	bg := img.RGBAAt(0, 0)
+	hasNonBg := func(x0, y0, x1, y1 int) bool {
+		for y := max(0, y0); y <= y1 && y < img.Bounds().Max.Y; y++ {
+			for x := max(0, x0); x <= x1 && x < img.Bounds().Max.X; x++ {
+				if img.RGBAAt(x, y) != bg {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	// Fold buttons render non-empty arrow pixels.
+	if !hasNonBg(int(rootFold.X), int(rootFold.Y), int(rootFold.X+rootFold.W), int(rootFold.Y+rootFold.H)) {
+		t.Fatal("root fold arrow rendered no pixels")
+	}
+	if !hasNonBg(int(arrFold.X), int(arrFold.Y), int(arrFold.X+arrFold.W), int(arrFold.Y+arrFold.H)) {
+		t.Fatal("collapsed child fold arrow rendered no pixels")
+	}
+
+	// Depth-0 vertical ancestor guide runs under Data across leaf, nested child, expandable sibling, and LoadMore rows.
+	guide0X := int(rootFold.X + 7.5)
+	for name, rect := range map[string]ui.Rect{
+		"string":   strRow,
+		"a":        aRow,
+		"array":    arrFold,
+		"loadMore": moreBtn,
+	} {
+		if !hasNonBg(guide0X-1, int(rect.Y), guide0X+1, int(rect.Y+rect.H-1)) {
+			t.Fatalf("expected depth-0 vertical indent line on %s row at x=%d y=[%.0f..%.0f)", name, guide0X, rect.Y, rect.Y+rect.H)
 		}
 	}
-	// The first subtree's ancestor branch continues to the Load More row.
-	check(1, false)
-	check(2, true, true)
-	check(3, true)
-	st.LoadMore(0, "", cfg)
-	check(2, true, true)
-	check(3, true)
-	// The final subtree has its own branch but no ancestor line below it.
-	check(4, true, false)
-	st.Toggle(0, st.RowAt(1, cfg).Node.Path, cfg)
-	check(1, false)
-	check(2, true)
-	check(3, true, false)
+
+	// Depth-1 vertical ancestor guide runs under expanded object across its leaf children.
+	guide1X := int(objFold.X + 7.5)
+	if !hasNonBg(guide1X-1, int(aRow.Y), guide1X+1, int(aRow.Y+aRow.H-1)) {
+		t.Fatalf("expected depth-1 vertical indent line on nested child row a at x=%d", guide1X)
+	}
+
+	// Expandable child row ("array") has NO horizontal connector between parent guide and its arrow.
+	if hasNonBg(guide0X+3, int(arrFold.Y), int(arrFold.X)-1, int(arrFold.Y+arrFold.H-1)) {
+		t.Fatal("unexpected horizontal indent line drawn before expandable child fold arrow")
+	}
+
+	// Leaf row ("string") draws both vertical tick and horizontal tick inside its 15x15 leafSpacer.
+	leafSpacerX := int(rootFold.X + indentStep)
+	leafMidY := int(strRow.Y + strRow.H/2)
+	if !hasNonBg(leafSpacerX+6, int(strRow.Y)+2, leafSpacerX+8, int(strRow.Y+strRow.H)-3) {
+		t.Fatal("expected vertical tick in leaf spacer for string row")
+	}
+	if !hasNonBg(leafSpacerX+9, leafMidY-1, leafSpacerX+14, leafMidY+1) {
+		t.Fatal("expected horizontal tick in leaf spacer for string row")
+	}
+
+	// Load More renders IconEllipsis pixels and expands remaining items on click.
+	if !hasNonBg(int(moreBtn.X), int(moreBtn.Y), int(moreBtn.X+moreBtn.W), int(moreBtn.Y+moreBtn.H)) {
+		t.Fatal("Load More ellipsis button rendered no pixels")
+	}
+	if err := tt.Click("Show 2 more"); err != nil {
+		t.Fatalf("click Show 2 more: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("tail1") || !tt.HasText("tail2") {
+		t.Fatalf("expected remaining items after clicking ellipsis Load More, texts=%v", tt.Texts())
+	}
 }
 
 func TestParseJSONAndOrderedMarshal(t *testing.T) {
@@ -391,7 +492,7 @@ func TestLazyArrayAndObjectPagination(t *testing.T) {
 	if len(arr.access) > 5 {
 		t.Fatalf("expanding paginated lazy array accessed too many items: %d", len(arr.access))
 	}
-	if !tt.HasText("Show 3 more") {
+	if _, ok := tt.Find("Show 3 more"); !ok {
 		t.Fatalf("expected Show 3 more row, texts=%v", tt.Texts())
 	}
 	// Clicking Show 3 more reveals next batch (3..5) without scanning 100,000 items.

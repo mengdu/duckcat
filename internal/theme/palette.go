@@ -375,9 +375,15 @@ func (p *Palette) GridPalette() datagrid.Palette {
 
 // ObjectViewerPalette returns an objectviewer.Palette aligned with p.
 func (p *Palette) ObjectViewerPalette() objectviewer.Palette {
-	indentLine := p.Guide
+	indentLine := p.GuideNow
+	if indentLine.A == 0 {
+		indentLine = p.Guide
+	}
 	if indentLine.A == 0 {
 		indentLine = p.Border.Alpha(0.7)
+	}
+	if indentLine.A > 62 {
+		indentLine.A = 62
 	}
 	prop := p.Syntax[SyntaxVariable]
 	if prop.A == 0 {

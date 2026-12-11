@@ -238,7 +238,7 @@ func (s *State) LoadMore(rootIdx int, parentPath string, cfg Config) {
 	rs.showLimit[parentPath] = cur + showItems
 	if cfg.ExpandLevel > 0 {
 		if target := findNodeByPath(rs.root, parentPath); target != nil {
-			children := target.EnsureChildren()
+			children := target.EnsureChildrenLimit(rs.showLimit[parentPath])
 			end := min(len(children), rs.showLimit[parentPath])
 			for i := cur; i < end; i++ {
 				expandToLevel(children[i], cfg.ExpandLevel, showItems, rs.expanded)
@@ -306,7 +306,7 @@ func expandToLevel(node *Node, maxDepth, limit int, expanded map[string]bool) {
 		return
 	}
 	expanded[node.Path] = true
-	children := node.EnsureChildren()
+	children := node.EnsureChildrenLimit(limit)
 	n := min(len(children), limit)
 	for i := 0; i < n; i++ {
 		expandToLevel(children[i], maxDepth, limit, expanded)
@@ -317,7 +317,7 @@ func findNodeByPath(node *Node, path string) *Node {
 	if node == nil || node.Path == path {
 		return node
 	}
-	if !node.built {
+	if len(node.children) == 0 {
 		return nil
 	}
 	for _, ch := range node.children {
@@ -348,21 +348,22 @@ func (rs *rootState) appendNode(rootIdx int, node *Node, defaultShowItems int, a
 		return
 	}
 
-	children := node.EnsureChildren()
 	limit := rs.showLimit[node.Path]
 	if limit <= 0 {
 		limit = defaultShowItems
 	}
-	shown := min(len(children), limit)
+	shown := min(node.ChildLen, limit)
+	children := node.EnsureChildrenLimit(shown)
+	shown = min(len(children), shown)
 	childLines := ancestorLines
 	if node.Depth > 0 {
 		childLines = append(slices.Clone(ancestorLines), !lastChild)
 	}
 	for i := 0; i < shown; i++ {
-		rs.appendNode(rootIdx, children[i], defaultShowItems, childLines, i == len(children)-1)
+		rs.appendNode(rootIdx, children[i], defaultShowItems, childLines, i == node.ChildLen-1)
 	}
-	if shown < len(children) {
-		remaining := len(children) - shown
+	if shown < node.ChildLen {
+		remaining := node.ChildLen - shown
 		rs.flat = append(rs.flat, FlatRow{
 			Kind:          RowLoadMore,
 			RootIndex:     rootIdx,

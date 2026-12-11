@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -320,5 +321,110 @@ func TestObjectViewerSelectAndCopyText(t *testing.T) {
 				t.Fatal("selecting text changed expansion")
 			}
 		})
+	}
+}
+
+type countingLazyArray struct {
+	n      int
+	access map[int]int
+}
+
+func (a *countingLazyArray) ArrayLen() int { return a.n }
+func (a *countingLazyArray) ArrayItem(i int) any {
+	a.access[i]++
+	return OrderedObject{Entries: []Entry{{Key: "idx", Value: i}}}
+}
+
+type countingLazyObject struct {
+	n      int
+	access map[int]int
+}
+
+func (o *countingLazyObject) ObjectLen() int { return o.n }
+func (o *countingLazyObject) ObjectEntry(i int) Entry {
+	o.access[i]++
+	return Entry{Key: fmt.Sprintf("k%d", i), Value: i}
+}
+
+func TestLazyArrayAndObjectPagination(t *testing.T) {
+	arr := &countingLazyArray{n: 100000, access: make(map[int]int)}
+	obj := &countingLazyObject{n: 50000, access: make(map[int]int)}
+
+	var st State
+	cfg := Config{
+		Count:            1,
+		ExpandLevel:      0,
+		ShowInlineMax:    5,
+		DefaultShowItems: 3,
+		Root: func(int) (string, any) {
+			return "1", OrderedObject{Entries: []Entry{
+				{Key: "arr", Value: arr},
+				{Key: "obj", Value: obj},
+			}}
+		},
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		View(c, &st, cfg)
+	}, 640, 360)
+	tt.Frame()
+
+	// Collapsed inline preview never touches items beyond ShowInlineMax.
+	if len(arr.access) != 0 || len(obj.access) != 0 {
+		t.Fatalf("expected 0 lazy accesses while root is collapsed, arr=%d obj=%d", len(arr.access), len(obj.access))
+	}
+
+	// Expand root: inline preview for arr/obj accesses at most ShowInlineMax items.
+	if err := tt.Click("Expand 1"); err != nil {
+		t.Fatalf("click Expand 1: %v", err)
+	}
+	tt.Frame()
+	if len(arr.access) > cfg.ShowInlineMax || len(obj.access) > cfg.ShowInlineMax {
+		t.Fatalf("inline preview accessed too many lazy children: arr=%d obj=%d", len(arr.access), len(obj.access))
+	}
+
+	// Expand arr: DefaultShowItems=3 only materializes first 3 children + LoadMore row.
+	if err := tt.Click("Expand arr"); err != nil {
+		t.Fatalf("click Expand arr: %v", err)
+	}
+	tt.Frame()
+	if len(arr.access) > 5 {
+		t.Fatalf("expanding paginated lazy array accessed too many items: %d", len(arr.access))
+	}
+	if !tt.HasText("Show 3 more") {
+		t.Fatalf("expected Show 3 more row, texts=%v", tt.Texts())
+	}
+	// Clicking Show 3 more reveals next batch (3..5) without scanning 100,000 items.
+	if err := tt.Click("Show 3 more"); err != nil {
+		t.Fatalf("click Show 3 more: %v", err)
+	}
+	tt.Frame()
+	if len(arr.access) > 6 {
+		t.Fatalf("LoadMore accessed too many items: %d", len(arr.access))
+	}
+}
+
+func TestBoundedStringPreviews(t *testing.T) {
+	longStr := strings.Repeat("中文\"line\"\n\t", 2000)
+	inline := compactInlineString(longStr)
+	if !utf8.ValidString(inline) || !strings.Contains(inline, "…") {
+		t.Fatalf("expected bounded valid UTF-8 inline string, got %q", inline)
+	}
+	if utf8.RuneCountInString(inline) > 130 {
+		t.Fatalf("compactInlineString too long: %d runes", utf8.RuneCountInString(inline))
+	}
+
+	shortInline := compactShortInlineString(longStr)
+	if !utf8.ValidString(shortInline) || utf8.RuneCountInString(shortInline) > 55 {
+		t.Fatalf("compactShortInlineString too long: %d runes", utf8.RuneCountInString(shortInline))
+	}
+
+	node := BuildRoot("s", longStr)
+	tip := node.TooltipText()
+	if !utf8.ValidString(tip) || !strings.HasSuffix(tip, "…") || utf8.RuneCountInString(tip) != 501 {
+		t.Fatalf("unexpected tooltip: valid=%v len=%d", utf8.ValidString(tip), utf8.RuneCountInString(tip))
+	}
+	if BuildRoot("short", "abc").TooltipText() != "" {
+		t.Fatal("expected empty tooltip for short string")
 	}
 }

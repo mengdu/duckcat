@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/duckdb/duckdb-go/v2"
 	"github.com/xuri/excelize/v2"
@@ -476,5 +477,71 @@ func TestGetQueryLogs(t *testing.T) {
 	limited, err := d.GetQueryLogs(QueryLogParams{Limit: 1})
 	if err != nil || len(limited) != 1 || limited[0].SQL != "SELECT 2 AS same_sec;" {
 		t.Fatalf("limit=1: expected newest 1 log, got len=%d err=%v logs=%+v", len(limited), err, limited)
+	}
+}
+
+func TestFormatDisplayCellPreview(t *testing.T) {
+	// Short values match FormatDisplayCell exactly.
+	shortCases := []struct {
+		val    any
+		dbType string
+	}{
+		{nil, "VARCHAR"},
+		{true, "BOOLEAN"},
+		{int64(42), "BIGINT"},
+		{"hello\nworld\t!", "VARCHAR"},
+		{[]any{1, "two", map[string]any{"k": "v"}}, "STRUCT"},
+	}
+	for _, tc := range shortCases {
+		want := FormatDisplayCell(tc.val, tc.dbType)
+		got := FormatDisplayCellPreview(tc.val, tc.dbType, 256)
+		if got != want {
+			t.Fatalf("short preview mismatch for %#v: got %q want %q", tc.val, got, want)
+		}
+		prefix, truncated := FormatDisplayCellPrefix(tc.val, tc.dbType, 256)
+		if truncated || prefix != want {
+			t.Fatalf("short prefix mismatch for %#v: prefix=%q truncated=%v want=%q", tc.val, prefix, truncated, want)
+		}
+	}
+
+	// Multi-byte UTF-8 truncation preserves valid UTF-8 and collapses whitespace.
+	longCN := strings.Repeat("双色球\n开奖\t", 200)
+	previewCN := FormatDisplayCellPreview(longCN, "VARCHAR", 30)
+	if !utf8.ValidString(previewCN) || !strings.HasSuffix(previewCN, "…") {
+		t.Fatalf("expected valid UTF-8 preview with ellipsis, got %q", previewCN)
+	}
+	if strings.ContainsAny(previewCN, "\r\n\t") {
+		t.Fatalf("expected single-line preview, got %q", previewCN)
+	}
+	if gotRunes := utf8.RuneCountInString(previewCN); gotRunes != 31 {
+		t.Fatalf("expected 30 runes + ellipsis (31), got %d (%q)", gotRunes, previewCN)
+	}
+
+	// Huge 2 MB string and huge nested array of 20,000 maps stay bounded and preserve FormatExportValue.
+	hugeStr := strings.Repeat("a", 2<<20)
+	if got := FormatDisplayCellPreview(hugeStr, "VARCHAR", 256); utf8.RuneCountInString(got) != 257 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("unexpected huge string preview len=%d", utf8.RuneCountInString(got))
+	}
+	if got := FormatExportValue(hugeStr, "VARCHAR"); len(got) != 2<<20 {
+		t.Fatalf("FormatExportValue truncated huge string: len=%d", len(got))
+	}
+
+	hugeList := make([]any, 20000)
+	for i := range hugeList {
+		hugeList[i] = map[string]any{"issue": i, "red": []any{"01", "02", "03", "04", "05", "06"}, "blue": "16"}
+	}
+	listPreview := FormatDisplayCellPreview(hugeList, "JSON[]", 256)
+	if !strings.HasPrefix(listPreview, `[{"blue":"16","issue":0`) || !strings.HasSuffix(listPreview, "…") {
+		t.Fatalf("unexpected huge list preview: %q", listPreview)
+	}
+	if utf8.RuneCountInString(listPreview) > 257 {
+		t.Fatalf("huge list preview exceeded rune bound: %d", utf8.RuneCountInString(listPreview))
+	}
+
+	// Huge []byte inside a struct only hex-encodes bounded prefix.
+	hugeBlob := bytes.Repeat([]byte{0xab}, 1<<20)
+	blobPreview := FormatDisplayCellPreview(map[string]any{"blob": hugeBlob}, "STRUCT(blob BLOB)", 64)
+	if !strings.HasPrefix(blobPreview, `{"blob":"0xabab`) || !strings.HasSuffix(blobPreview, "…") {
+		t.Fatalf("unexpected huge blob preview: %q", blobPreview)
 	}
 }

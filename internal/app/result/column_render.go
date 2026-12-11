@@ -216,7 +216,7 @@ func renderTagValues(value any) ([]string, bool) {
 			return nil, false
 		}
 		if len(labels) < 6 {
-			labels = append(labels, db.FormatDisplayCell(v, ""))
+			labels = append(labels, db.FormatDisplayCellPreview(v, "", gridCellPreviewMaxRunes))
 		}
 	}
 	if len(values) > 5 {
@@ -231,13 +231,15 @@ func renderBadgeView(c *ui.Context, text string, color ui.Color) {
 
 // Render only visible cells. Returning false lets the ordinary text renderer
 // handle NULL, invalid values and failed image loads.
-func (a *Module) renderTypedCell(c *ui.Context, tab *Document, row, col int, value any) bool {
+func (a *Module) renderTypedCell(c *ui.Context, tab *Document, origRow, col int, value any) bool {
 	if value == nil || col >= len(tab.renderers) {
 		return false
 	}
 	rule := tab.renderers[col]
+	if rule.Kind == "" || rule.Kind == renderFont || rule.Kind == renderBG {
+		return false
+	}
 	field := tab.QueryResult.Fields[col]
-	text := db.FormatDisplayCell(value, field.Type)
 	switch rule.Kind {
 	case renderImage:
 		entry := a.columnImage(value, c.Services())
@@ -257,19 +259,25 @@ func (a *Module) renderTypedCell(c *ui.Context, tab *Document, row, col int, val
 		if _, ok := renderURL(value); !ok {
 			return false
 		}
-		ui.Text(c, text).FontSize(12).TextColor(a.CurrentPalette().Accent).SingleLine().Tooltip(text).Cursor(ui.CursorPointer).Label("Open link " + rule.Name)
+		text := tab.displayCellPreview(origRow, col, value, field.Type)
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
+		ui.Text(c, text).FontSize(12).TextColor(a.CurrentPalette().Accent).SingleLine().Tooltip(tooltip).Cursor(ui.CursorPointer).Label("Open link " + rule.Name)
 	case renderBadge:
 		switch value.(type) {
 		case []any, map[string]any, objectviewer.OrderedObject:
 			return false
 		}
-		renderBadgeView(c, text, tab.badgeColor(col, text, c.Theme().Dark))
+		text := tab.displayCellPreview(origRow, col, value, field.Type)
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
+		color := tab.badgeColor(col, text, c.Theme().Dark)
+		badge.View(c, text, color, color.Alpha(0.14)).Tooltip(tooltip)
 	case renderTags:
 		labels, ok := renderTagValues(value)
 		if !ok {
 			return false
 		}
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Clip().Tooltip(text).Children(func() {
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Clip().Tooltip(tooltip).Children(func() {
 			for index, label := range labels {
 				color := a.CurrentPalette().Muted
 				if index < 5 {
@@ -280,15 +288,17 @@ func (a *Module) renderTypedCell(c *ui.Context, tab *Document, row, col int, val
 		})
 	case renderProgress:
 		if rule.AutoMax && !tab.progressMaxReady {
-			ui.Text(c, "…").FontSize(12).Tooltip(text)
+			tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
+			ui.Text(c, "…").FontSize(12).Tooltip(tooltip)
 			return true
 		}
 		number, ok := renderNumber(value, field.Type)
 		if !ok {
 			return false
 		}
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
 		ratio := progressRatio(number, rule.Max)
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Tooltip(text).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Tooltip(tooltip).Children(func() {
 			ui.Box(c).Grow(1).MinWidth(10).Height(6).Radius(3).Clip().Background(a.CurrentPalette().Border).Children(func() {
 				ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).WidthPercent(float32(ratio) * 100).Background(a.CurrentPalette().Accent).Radius(3)
 			})
@@ -299,27 +309,33 @@ func (a *Module) renderTypedCell(c *ui.Context, tab *Document, row, col int, val
 		if !ok {
 			return false
 		}
+		text := tab.displayCellPreview(origRow, col, value, field.Type)
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
 		ui.Box(c).Absolute().Top(0).Left(0).Bottom(0).WidthPercent(float32(progressRatio(number, rule.Max)) * 100).
 			Background(a.CurrentPalette().Accent.Alpha(0.18))
-		ui.Text(c, text).FontSize(12).SingleLine().Tooltip(text)
+		ui.Text(c, text).FontSize(12).SingleLine().Tooltip(tooltip)
 	case renderColor:
+		text := tab.displayCellPreview(origRow, col, value, field.Type)
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
 		color := rule.Color
 		if !rule.HasColor {
 			color = tab.badgeColor(col, text, c.Theme().Dark)
 		}
-		ui.Text(c, text).FontSize(12).SingleLine().TextColor(color).Tooltip(text)
+		ui.Text(c, text).FontSize(12).SingleLine().TextColor(color).Tooltip(tooltip)
 	case renderRelativeTime:
 		formatted, ok := formatColumnRelativeTime(value, tab.receivedAt)
 		if !ok {
 			return false
 		}
-		ui.Text(c, formatted).FontSize(12).SingleLine().Tooltip(text)
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
+		ui.Text(c, formatted).FontSize(12).SingleLine().Tooltip(tooltip)
 	case renderNumeric:
 		formatted, ok := formatColumnNumber(value, field.Type, rule.Decimals)
 		if !ok {
 			return false
 		}
-		ui.Text(c, formatted).FontSize(12).SingleLine().FontFeatures("tnum").Tooltip(text)
+		tooltip := db.FormatDisplayCellPreview(value, field.Type, gridTooltipPreviewMaxRunes)
+		ui.Text(c, formatted).FontSize(12).SingleLine().FontFeatures("tnum").Tooltip(tooltip)
 	default:
 		return false
 	}

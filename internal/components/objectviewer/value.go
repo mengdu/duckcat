@@ -35,6 +35,18 @@ type OrderedObject struct {
 	Entries []Entry
 }
 
+// LazyArray provides indexed access to array items without eager copying.
+type LazyArray interface {
+	ArrayLen() int
+	ArrayItem(index int) any
+}
+
+// LazyObject provides indexed access to ordered key/value entries without eager copying.
+type LazyObject interface {
+	ObjectLen() int
+	ObjectEntry(index int) Entry
+}
+
 // MarshalJSON writes the object keys in exact slice order without HTML escaping.
 func (o OrderedObject) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
@@ -195,6 +207,9 @@ func buildNode(key, name string, val any, depth int, path string) *Node {
 	case []any:
 		n.Kind = KindArray
 		n.ChildLen = len(v)
+	case LazyArray:
+		n.Kind = KindArray
+		n.ChildLen = v.ArrayLen()
 	case OrderedObject:
 		n.Kind = KindObject
 		n.ChildLen = len(v.Entries)
@@ -207,6 +222,9 @@ func buildNode(key, name string, val any, depth int, path string) *Node {
 			n.Value = *v
 			n.ChildLen = len(v.Entries)
 		}
+	case LazyObject:
+		n.Kind = KindObject
+		n.ChildLen = v.ObjectLen()
 	case map[string]any:
 		keys := make([]string, 0, len(v))
 		for k := range v {
@@ -234,31 +252,64 @@ func (n *Node) Expandable() bool {
 	return (n.Kind == KindObject || n.Kind == KindArray) && n.ChildLen > 0
 }
 
-// EnsureChildren lazily builds and returns the child nodes.
+// EnsureChildren lazily builds and returns all child nodes.
 func (n *Node) EnsureChildren() []*Node {
-	if n.built {
+	if n == nil {
+		return nil
+	}
+	return n.EnsureChildrenLimit(n.ChildLen)
+}
+
+// EnsureChildrenLimit incrementally builds and returns up to limit child nodes.
+func (n *Node) EnsureChildrenLimit(limit int) []*Node {
+	if n == nil || !n.Expandable() {
+		if n != nil {
+			n.built = true
+		}
+		return nil
+	}
+	target := min(max(limit, 0), n.ChildLen)
+	if len(n.children) >= target {
+		if len(n.children) >= n.ChildLen {
+			n.built = true
+		}
 		return n.children
 	}
-	n.built = true
-	if !n.Expandable() {
-		return nil
+
+	start := len(n.children)
+	if cap(n.children) < target {
+		grown := make([]*Node, start, target)
+		copy(grown, n.children)
+		n.children = grown
 	}
 
 	switch v := n.Value.(type) {
 	case OrderedObject:
-		n.children = make([]*Node, len(v.Entries))
-		for i, entry := range v.Entries {
+		for i := start; i < target; i++ {
+			entry := v.Entries[i]
 			childPath := joinChildPath(n.Path, "k", i, entry.Key)
-			n.children[i] = buildNode(entry.Key, "", entry.Value, n.Depth+1, childPath)
+			n.children = append(n.children, buildNode(entry.Key, "", entry.Value, n.Depth+1, childPath))
+		}
+	case LazyObject:
+		for i := start; i < target; i++ {
+			entry := v.ObjectEntry(i)
+			childPath := joinChildPath(n.Path, "k", i, entry.Key)
+			n.children = append(n.children, buildNode(entry.Key, "", entry.Value, n.Depth+1, childPath))
 		}
 	case []any:
-		n.children = make([]*Node, len(v))
-		for i, item := range v {
+		for i := start; i < target; i++ {
 			idxKey := strconv.Itoa(i)
 			childPath := joinChildPath(n.Path, "i", i, idxKey)
-			n.children[i] = buildNode(idxKey, "", item, n.Depth+1, childPath)
+			n.children = append(n.children, buildNode(idxKey, "", v[i], n.Depth+1, childPath))
+		}
+	case LazyArray:
+		for i := start; i < target; i++ {
+			idxKey := strconv.Itoa(i)
+			childPath := joinChildPath(n.Path, "i", i, idxKey)
+			n.children = append(n.children, buildNode(idxKey, "", v.ArrayItem(i), n.Depth+1, childPath))
 		}
 	}
+	n.built = len(n.children) >= n.ChildLen
 	return n.children
 }
 
@@ -310,12 +361,28 @@ func (n *Node) TooltipText() string {
 	if !ok {
 		return ""
 	}
-	if utf8.RuneCountInString(s) <= 80 && !strings.ContainsAny(s, "\r\n") {
-		return ""
+	const shortThreshold = 80
+	const maxTooltipRunes = 500
+	hasNewline := false
+	runes := 0
+	cutByte := -1
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == '\r' || r == '\n' {
+			hasNewline = true
+		}
+		if runes == maxTooltipRunes {
+			cutByte = i
+			break
+		}
+		runes++
+		i += size
 	}
-	runes := []rune(s)
-	if len(runes) > 500 {
-		return string(runes[:500]) + "…"
+	if cutByte >= 0 {
+		return s[:cutByte] + "…"
+	}
+	if runes <= shortThreshold && !hasNewline {
+		return ""
 	}
 	return s
 }
@@ -354,10 +421,54 @@ func formatNumberLiteral(v any) string {
 }
 
 func compactInlineString(s string) string {
-	s = strings.NewReplacer("\r\n", `\r\n`, "\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(s)
-	runes := []rune(s)
-	if len(runes) > 120 {
-		s = string(runes[:120]) + "…"
+	return escapeCompactQuotedString(s, 120)
+}
+
+func escapeCompactQuotedString(s string, maxRunes int) string {
+	var b strings.Builder
+	b.Grow(min(len(s)+2, maxRunes+8))
+	b.WriteByte('"')
+	count := 0
+	truncated := false
+	for i := 0; i < len(s); {
+		if count >= maxRunes {
+			truncated = true
+			break
+		}
+		if s[i] == '\r' {
+			b.WriteString(`\r`)
+			count += 2
+			i++
+			if i < len(s) && s[i] == '\n' && count < maxRunes {
+				b.WriteString(`\n`)
+				count += 2
+				i++
+			}
+			continue
+		}
+		switch s[i] {
+		case '\n':
+			b.WriteString(`\n`)
+			count += 2
+			i++
+		case '\t':
+			b.WriteString(`\t`)
+			count += 2
+			i++
+		case '"':
+			b.WriteString(`\"`)
+			count += 2
+			i++
+		default:
+			r, size := utf8.DecodeRuneInString(s[i:])
+			b.WriteRune(r)
+			count++
+			i += size
+		}
 	}
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	if truncated {
+		b.WriteString("…")
+	}
+	b.WriteByte('"')
+	return b.String()
 }

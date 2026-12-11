@@ -39,6 +39,7 @@ type State struct {
 	colPickerList      ui.ListState
 	renderers          []columnRender
 	badgeColors        map[int]*badgeColors
+	cellPreviewCache   map[uint64]string
 	receivedAt         time.Time
 	progressMaxReady   bool
 	progressMaxLoading bool

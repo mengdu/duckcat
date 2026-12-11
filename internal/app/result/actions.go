@@ -24,6 +24,7 @@ func (s *State) clearResult() {
 	s.colVisSeq++
 	s.renderers = nil
 	s.badgeColors = nil
+	s.cellPreviewCache = nil
 	s.progressMaxReady, s.progressMaxLoading = false, false
 	s.Grid.Reset(0, nil)
 	s.JSONViewer.Reset(0, 0, 50)

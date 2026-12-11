@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -304,66 +303,86 @@ func buildNodeSpans(n *Node, expanded bool, pal Palette, cfg Config) []ui.Span {
 		s, _ := n.Value.(string)
 		spans = append(spans, ui.Span{Text: compactInlineString(s), Color: pal.String})
 	case KindArray:
-		items, _ := n.Value.([]any)
 		if expanded {
-			spans = append(spans, ui.Span{Text: fmt.Sprintf("Array(%d)", len(items)), Color: pal.Punctuation})
+			spans = append(spans, ui.Span{Text: fmt.Sprintf("Array(%d)", n.ChildLen), Color: pal.Punctuation})
 			break
 		}
-		if len(items) == 0 {
+		if n.ChildLen == 0 {
 			spans = append(spans, ui.Span{Text: "[]", Color: pal.Punctuation})
 			break
 		}
 		spans = append(spans,
-			ui.Span{Text: fmt.Sprintf("(%d) ", len(items)), Color: pal.Punctuation},
+			ui.Span{Text: fmt.Sprintf("(%d) ", n.ChildLen), Color: pal.Punctuation},
 			ui.Span{Text: "[", Color: pal.Punctuation},
 		)
-		limit := min(len(items), inlineMax)
+		limit := min(n.ChildLen, inlineMax)
 		for i := 0; i < limit; i++ {
 			if i > 0 {
 				spans = append(spans, ui.Span{Text: ", ", Color: pal.Punctuation})
 			}
-			spans = appendInlineValueSpan(spans, items[i], pal)
+			spans = appendInlineValueSpan(spans, arrayItemAt(n.Value, i), pal)
 		}
-		if len(items) > limit {
+		if n.ChildLen > limit {
 			spans = append(spans, ui.Span{Text: ", …", Color: pal.Punctuation})
 		}
 		spans = append(spans, ui.Span{Text: "]", Color: pal.Punctuation})
 
 	case KindObject:
-		obj, _ := n.Value.(OrderedObject)
 		if expanded {
-			if n.Depth == 0 && cfg.KeepRootPreviewWhenExpanded && len(obj.Entries) > 0 {
-				spans = appendInlineObjectSpans(spans, obj, inlineMax, pal)
+			if n.Depth == 0 && cfg.KeepRootPreviewWhenExpanded && n.ChildLen > 0 {
+				spans = appendInlineObjectSpans(spans, n.Value, n.ChildLen, inlineMax, pal)
 			} else if n.Key == "" && n.Name == "" {
-				spans = append(spans, ui.Span{Text: fmt.Sprintf("Object(%d)", len(obj.Entries)), Color: pal.Punctuation})
+				spans = append(spans, ui.Span{Text: fmt.Sprintf("Object(%d)", n.ChildLen), Color: pal.Punctuation})
 			}
 			break
 		}
-		if len(obj.Entries) == 0 {
+		if n.ChildLen == 0 {
 			spans = append(spans, ui.Span{Text: "{}", Color: pal.Punctuation})
 			break
 		}
-		spans = appendInlineObjectSpans(spans, obj, inlineMax, pal)
+		spans = appendInlineObjectSpans(spans, n.Value, n.ChildLen, inlineMax, pal)
 	}
 
 	return spans
 }
 
-func appendInlineObjectSpans(spans []ui.Span, obj OrderedObject, inlineMax int, pal Palette) []ui.Span {
+func arrayItemAt(val any, idx int) any {
+	switch v := val.(type) {
+	case []any:
+		return v[idx]
+	case LazyArray:
+		return v.ArrayItem(idx)
+	default:
+		return nil
+	}
+}
+
+func objectEntryAt(val any, idx int) Entry {
+	switch v := val.(type) {
+	case OrderedObject:
+		return v.Entries[idx]
+	case LazyObject:
+		return v.ObjectEntry(idx)
+	default:
+		return Entry{}
+	}
+}
+
+func appendInlineObjectSpans(spans []ui.Span, obj any, total, inlineMax int, pal Palette) []ui.Span {
 	spans = append(spans, ui.Span{Text: "{", Color: pal.Punctuation})
-	limit := min(len(obj.Entries), inlineMax)
+	limit := min(total, inlineMax)
 	for i := 0; i < limit; i++ {
 		if i > 0 {
 			spans = append(spans, ui.Span{Text: ", ", Color: pal.Punctuation})
 		}
-		entry := obj.Entries[i]
+		entry := objectEntryAt(obj, i)
 		spans = append(spans,
 			ui.Span{Text: entry.Key, Color: pal.Property},
 			ui.Span{Text: ": ", Color: pal.Punctuation},
 		)
 		spans = appendInlineValueSpan(spans, entry.Value, pal)
 	}
-	if len(obj.Entries) > limit {
+	if total > limit {
 		spans = append(spans, ui.Span{Text: ", …", Color: pal.Punctuation})
 	}
 	spans = append(spans, ui.Span{Text: "}", Color: pal.Punctuation})
@@ -399,10 +418,5 @@ func appendInlineValueSpan(spans []ui.Span, val any, pal Palette) []ui.Span {
 }
 
 func compactShortInlineString(s string) string {
-	s = strings.NewReplacer("\r\n", `\r\n`, "\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(s)
-	runes := []rune(s)
-	if len(runes) > 48 {
-		s = string(runes[:48]) + "…"
-	}
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	return escapeCompactQuotedString(s, 48)
 }

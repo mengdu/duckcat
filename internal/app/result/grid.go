@@ -9,6 +9,33 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const (
+	gridCellPreviewMaxRunes    = 256
+	gridSamplePreviewMaxRunes  = 64
+	gridTooltipPreviewMaxRunes = 500
+	gridCellCacheMaxEntries    = 4096
+)
+
+func (s *State) displayCellPreview(origRow, origCol int, val any, dbType string) string {
+	if val == nil {
+		return "(NULL)"
+	}
+	key := resultCellKey(origRow, origCol)
+	if s.cellPreviewCache != nil {
+		if cached, ok := s.cellPreviewCache[key]; ok {
+			return cached
+		}
+	}
+	text := db.FormatDisplayCellPreview(val, dbType, gridCellPreviewMaxRunes)
+	if s.cellPreviewCache == nil {
+		s.cellPreviewCache = make(map[uint64]string)
+	} else if len(s.cellPreviewCache) >= gridCellCacheMaxEntries {
+		clear(s.cellPreviewCache)
+	}
+	s.cellPreviewCache[key] = text
+	return text
+}
+
 func buildGridColumns(res *db.QueryResult) []datagrid.ColumnDef {
 	if res == nil || len(res.Fields) == 0 {
 		return nil
@@ -27,7 +54,7 @@ func buildGridColumns(res *db.QueryResult) []datagrid.ColumnDef {
 		samplePixels := float32(0)
 		for r := range sampleN {
 			if i < len(res.Data[r]) {
-				text := db.FormatDisplayCell(res.Data[r][i], field.Type)
+				text := db.FormatDisplayCellPreview(res.Data[r][i], field.Type, gridSamplePreviewMaxRunes)
 				n := len(text)
 				if rule.Kind == renderFont {
 					width, _ := ui.ShapeText(text, ui.Font{Family: rule.Font, Size: 12}, 0).Size()
@@ -176,10 +203,10 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 			if origRow < len(res.Data) && origCol < len(res.Data[origRow]) {
 				val = res.Data[origRow][origCol]
 			}
-			if a.renderTypedCell(c, tab, row, origCol, val) {
+			if a.renderTypedCell(c, tab, origRow, origCol, val) {
 				return
 			}
-			text := db.FormatDisplayCell(val, field.Type)
+			text := tab.displayCellPreview(origRow, origCol, val, field.Type)
 			txt := ui.Text(c, text).FontSize(12).SingleLine()
 			if origCol < len(tab.renderers) && tab.renderers[origCol].Kind == renderFont {
 				txt.Font(tab.renderers[origCol].Font)
@@ -316,7 +343,8 @@ func (a *Module) resultGridView(c *ui.Context, tab *Document) {
 				a.OpenInspector(tab.ID, row, origCol, origRow, field, val)
 			}
 			if m.Item("Find Value…").Chosen() {
-				a.OpenFind(tab, db.FormatDisplayCell(val, field.Type))
+				prefix, _ := db.FormatDisplayCellPrefix(val, field.Type, findPrefillMaxRunes)
+				a.OpenFind(tab, prefix)
 			}
 		},
 	})

@@ -33,10 +33,11 @@ const (
 )
 
 const (
-	CellInspectorDefaultWidth float32 = 360
-	CellInspectorMinWidth     float32 = 240
-	CellInspectorMaxWidth     float32 = 680
-	CellInspectorMinGridWidth float32 = 160
+	CellInspectorDefaultWidth  float32 = 360
+	CellInspectorMinWidth      float32 = 240
+	CellInspectorMaxWidth      float32 = 680
+	CellInspectorMinGridWidth  float32 = 160
+	inspectTextEditorThreshold         = 4096
 )
 
 type InspectorState struct {
@@ -48,8 +49,13 @@ type InspectorState struct {
 	ColName       string
 	colType       string
 	Kind          InspectKind
+	rawVal        any
+	rawFormatted  bool
+	rawIsJSON     bool
 	rawText       string
 	DisplayText   string
+	charCount     int
+	hasCharCount  bool
 	binaryLen     int
 	isUUID        bool
 	boolVal       bool
@@ -66,6 +72,47 @@ type InspectorState struct {
 	lastSelCol int
 }
 
+func newReadOnlyEditor(content string, jsonSyntax bool, label string) *editor.State {
+	buf := editor.NewBuffer(content)
+	if jsonSyntax {
+		buf.SetLanguage(editor.LanguageNamed("json"))
+	}
+	return &editor.State{
+		Buffer:          buf,
+		ReadOnly:        true,
+		SoftWrap:        true,
+		NoScrollPastEnd: true,
+		KeepScrollbars:  true,
+		Font:            ui.Font{Size: host.EditorFontSize},
+		Label:           label,
+	}
+}
+
+func (d *InspectorState) ensureRawText() {
+	if d.rawFormatted {
+		return
+	}
+	d.rawFormatted = true
+	formatted, isJSON := db.FormatInspect(d.rawVal, d.colType)
+	d.rawText = formatted
+	d.DisplayText = formatted
+	d.rawIsJSON = isJSON
+	d.charCount = utf8.RuneCountInString(formatted)
+	d.hasCharCount = true
+}
+
+func (d *InspectorState) ensureRawEditor() {
+	if d.Editor != nil {
+		return
+	}
+	d.ensureRawText()
+	label := "JSON cell inspector"
+	if d.Kind == InspectText && !d.rawIsJSON {
+		label = "Text cell inspector"
+	}
+	d.Editor = newReadOnlyEditor(d.DisplayText, d.rawIsJSON, label)
+}
+
 func (a *Module) OpenInspector(tabID string, gridRow, gridCol, origRow int, field db.Field, val any) {
 	prevWidth := a.Inspector.width
 	if prevWidth <= 0 {
@@ -80,6 +127,7 @@ func (a *Module) OpenInspector(tabID string, gridRow, gridCol, origRow int, fiel
 		rowNum:  origRow + 1,
 		ColName: field.Name,
 		colType: field.Type,
+		rawVal:  val,
 		width:   prevWidth,
 	}
 
@@ -87,46 +135,34 @@ func (a *Module) OpenInspector(tabID string, gridRow, gridCol, origRow int, fiel
 		state.Kind = InspectNull
 		state.rawText = "NULL"
 		state.DisplayText = "NULL"
+		state.rawFormatted = true
 		a.Inspector = state
 		return
 	}
 
 	cat := db.CategorizeType(field.Type)
 	base := db.BaseType(field.Type)
-	formatted, isJSON := db.FormatInspect(val, field.Type)
-	state.rawText = formatted
-	state.DisplayText = formatted
-
-	newReadOnlyEditor := func(content string, jsonSyntax bool, label string) *editor.State {
-		buf := editor.NewBuffer(content)
-		if jsonSyntax {
-			buf.SetLanguage(editor.LanguageNamed("json"))
-		}
-		return &editor.State{
-			Buffer:          buf,
-			ReadOnly:        true,
-			SoftWrap:        true,
-			NoScrollPastEnd: true,
-			KeepScrollbars:  true,
-			Font:            ui.Font{Size: host.EditorFontSize},
-			Label:           label,
-		}
-	}
 
 	switch {
 	case cat == db.TypeJSON:
 		state.Kind = InspectJSON
-		state.Editor = newReadOnlyEditor(formatted, true, "JSON cell inspector")
 		if raw, ok := val.(string); ok {
+			state.charCount = utf8.RuneCountInString(raw)
+			state.hasCharCount = true
 			if parsed, err := objectviewer.ParseJSON(raw); err == nil {
 				state.viewerVal = parsed
 				state.HasViewer = true
+				state.viewer.Reset(1, 3, 50)
+				state.canToggleJSON = true
+			} else {
+				state.rawText = raw
+				state.DisplayText = raw
+				state.rawFormatted = true
+				state.Editor = newReadOnlyEditor(raw, false, "JSON cell inspector")
 			}
 		} else {
 			state.viewerVal = valueForObjectViewer(val, field.Type)
 			state.HasViewer = true
-		}
-		if state.HasViewer {
 			state.viewer.Reset(1, 3, 50)
 			state.canToggleJSON = true
 		}
@@ -136,18 +172,18 @@ func (a *Module) OpenInspector(tabID string, gridRow, gridCol, origRow int, fiel
 		state.viewerVal = valueForObjectViewer(val, field.Type)
 		state.HasViewer = true
 		state.viewer.Reset(1, 3, 50)
-		if isJSON {
-			state.canToggleJSON = true
-			state.Editor = newReadOnlyEditor(formatted, true, "JSON cell inspector")
-		}
+		state.canToggleJSON = true
 
 	case base == "GEOMETRY" || base == "WKB_BLOB":
+		state.rawFormatted = true
 		if b, ok := val.([]byte); ok {
 			state.binaryLen = len(b)
 			if wkt, ok := db.FormatGeometry(b); ok {
 				state.Kind = InspectGeometry
 				state.DisplayText = wkt
 				state.rawText = wkt
+				state.charCount = utf8.RuneCountInString(wkt)
+				state.hasCharCount = true
 			} else {
 				state.Kind = InspectBinary
 				state.rawText = hex.EncodeToString(b)
@@ -158,10 +194,12 @@ func (a *Module) OpenInspector(tabID string, gridRow, gridCol, origRow int, fiel
 		}
 
 	case cat == db.TypeBinary || isByteSlice(val):
+		state.rawFormatted = true
 		state.Kind = InspectBinary
 		if b, ok := val.([]byte); ok {
 			state.binaryLen = len(b)
 			if (base == "UUID" || base == "GUID") && len(b) == 16 {
+				formatted, _ := db.FormatInspect(val, field.Type)
 				state.isUUID = true
 				state.DisplayText = formatted
 				state.rawText = formatted
@@ -173,6 +211,10 @@ func (a *Module) OpenInspector(tabID string, gridRow, gridCol, origRow int, fiel
 		}
 
 	case cat == db.TypeBool:
+		formatted, _ := db.FormatInspect(val, field.Type)
+		state.rawText = formatted
+		state.DisplayText = formatted
+		state.rawFormatted = true
 		state.Kind = InspectBool
 		if b, ok := val.(bool); ok {
 			state.boolVal = b
@@ -181,22 +223,50 @@ func (a *Module) OpenInspector(tabID string, gridRow, gridCol, origRow int, fiel
 		}
 
 	case cat == db.TypeNumber:
+		formatted, _ := db.FormatInspect(val, field.Type)
+		state.rawText = formatted
+		state.DisplayText = formatted
+		state.rawFormatted = true
 		state.Kind = InspectNumber
 
 	case cat == db.TypeTime:
+		formatted, _ := db.FormatInspect(val, field.Type)
+		state.rawText = formatted
+		state.DisplayText = formatted
+		state.rawFormatted = true
 		state.Kind = InspectTime
 
 	default:
 		state.Kind = InspectText
-		if isJSON {
-			state.canToggleJSON = true
-			state.Editor = newReadOnlyEditor(formatted, true, "JSON cell inspector")
-			if raw, ok := val.(string); ok {
-				if parsed, err := objectviewer.ParseJSON(raw); err == nil {
+		if raw, ok := val.(string); ok {
+			state.rawText = raw
+			state.DisplayText = raw
+			state.rawFormatted = true
+			state.charCount = utf8.RuneCountInString(raw)
+			state.hasCharCount = true
+			trimmed := strings.TrimSpace(raw)
+			if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+				if parsed, err := objectviewer.ParseJSON(trimmed); err == nil {
 					state.viewerVal = parsed
 					state.HasViewer = true
 					state.viewer.Reset(1, 3, 50)
+					state.canToggleJSON = true
 				}
+			}
+			if len(raw) > inspectTextEditorThreshold {
+				state.Editor = newReadOnlyEditor(raw, false, "Text cell inspector")
+			}
+		} else {
+			formatted, isJSON := db.FormatInspect(val, field.Type)
+			state.rawText = formatted
+			state.DisplayText = formatted
+			state.rawFormatted = true
+			state.rawIsJSON = isJSON
+			state.charCount = utf8.RuneCountInString(formatted)
+			state.hasCharCount = true
+			if isJSON {
+				state.canToggleJSON = true
+				state.Editor = newReadOnlyEditor(formatted, true, "JSON cell inspector")
 			}
 		}
 	}
@@ -336,11 +406,15 @@ func (a *Module) cellInspectorHeaderView(c *ui.Context, d *InspectorState, servi
 			})
 			btn.OnClick(func() {
 				d.ShowAsJSON = !d.ShowAsJSON
+				if d.ShowAsJSON && (d.Kind == InspectJSON || d.Kind == InspectTree) {
+					d.ensureRawEditor()
+				}
 			})
 		}
 
 		copyBtn := iconbutton.View(c, "Copy Value", lucide.IconCopy).Size(20, 20)
 		copyBtn.OnClick(func() {
+			d.ensureRawText()
 			services.WriteClipboard(d.rawText)
 			c.Toast("Value copied to clipboard")
 		})
@@ -364,8 +438,8 @@ func (a *Module) cellInspectorFooterView(c *ui.Context, d *InspectorState) {
 		}
 		if d.Kind == InspectBinary && !d.isUUID {
 			ui.Text(c, db.FormatSize(int64(d.binaryLen))).FontSize(11).TextColor(t.TextMuted).SingleLine()
-		} else if d.Kind == InspectText || d.Kind == InspectJSON || d.Kind == InspectGeometry {
-			ui.Text(c, fmt.Sprintf("%d chars", utf8.RuneCountInString(d.DisplayText))).
+		} else if d.hasCharCount && (d.Kind == InspectText || d.Kind == InspectJSON || d.Kind == InspectGeometry) {
+			ui.Text(c, fmt.Sprintf("%d chars", d.charCount)).
 				FontSize(11).TextColor(t.TextMuted).SingleLine()
 		}
 	})
@@ -412,6 +486,9 @@ func (a *Module) cellInspectorBodyView(c *ui.Context, d *InspectorState) {
 			a.renderCellObjectViewer(c, d, "JSON cell inspector")
 			return
 		}
+		if d.ShowAsJSON {
+			d.ensureRawEditor()
+		}
 		if d.Editor != nil {
 			d.Editor.Theme = p.EditorTheme()
 			d.Editor.Font = ui.Font{Size: host.EditorFontSize}
@@ -421,11 +498,14 @@ func (a *Module) cellInspectorBodyView(c *ui.Context, d *InspectorState) {
 		a.scrollTextBody(c, d.DisplayText, p.Text)
 
 	case InspectTree:
-		if d.ShowAsJSON && d.Editor != nil {
-			d.Editor.Theme = p.EditorTheme()
-			d.Editor.Font = ui.Font{Size: host.EditorFontSize}
-			editor.View(c, d.Editor).Fill()
-			return
+		if d.ShowAsJSON {
+			d.ensureRawEditor()
+			if d.Editor != nil {
+				d.Editor.Theme = p.EditorTheme()
+				d.Editor.Font = ui.Font{Size: host.EditorFontSize}
+				editor.View(c, d.Editor).Fill()
+				return
+			}
 		}
 		if d.HasViewer {
 			a.renderCellObjectViewer(c, d, "Object cell inspector")
@@ -520,7 +600,7 @@ func (a *Module) cellInspectorBodyView(c *ui.Context, d *InspectorState) {
 			a.renderCellObjectViewer(c, d, "JSON cell inspector")
 			return
 		}
-		if d.ShowAsJSON && d.Editor != nil {
+		if d.Editor != nil {
 			d.Editor.Theme = p.EditorTheme()
 			d.Editor.Font = ui.Font{Size: host.EditorFontSize}
 			editor.View(c, d.Editor).Fill()

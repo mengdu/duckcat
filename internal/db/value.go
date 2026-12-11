@@ -9,10 +9,12 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/duckdb/duckdb-go/v2"
 )
@@ -171,6 +173,433 @@ func FormatDisplayCell(val any, dbType string) string {
 		return s
 	}
 	return formatValueCore(val, dbType, true)
+}
+
+// FormatDisplayCellPreview renders a single-line cell preview capped at maxRunes,
+// appending "…" when truncated without allocating or serializing the full value.
+func FormatDisplayCellPreview(val any, dbType string, maxRunes int) string {
+	prefix, truncated := formatDisplayCellBounded(val, dbType, maxRunes)
+	if truncated {
+		return prefix + "…"
+	}
+	return prefix
+}
+
+// FormatDisplayCellPrefix renders a single-line cell preview capped at maxRunes
+// without appending an ellipsis, reporting whether the value was truncated.
+func FormatDisplayCellPrefix(val any, dbType string, maxRunes int) (string, bool) {
+	return formatDisplayCellBounded(val, dbType, maxRunes)
+}
+
+func formatDisplayCellBounded(val any, dbType string, maxRunes int) (string, bool) {
+	if maxRunes <= 0 {
+		return FormatDisplayCell(val, dbType), false
+	}
+	if val == nil {
+		return "(NULL)", false
+	}
+	base := BaseType(dbType)
+	switch v := val.(type) {
+	case string:
+		if len(v) <= maxRunes && !strings.ContainsAny(v, "\r\n\t") {
+			return v, false
+		}
+		pw := previewWriter{remaining: maxRunes}
+		pw.writeStringSingleLine(v)
+		return pw.b.String(), pw.truncated
+	case []any, map[string]any, duckdb.OrderedMap, *duckdb.OrderedMap:
+		pw := previewWriter{remaining: maxRunes}
+		pw.writeJSONValue(val, dbType, 0)
+		return pw.b.String(), pw.truncated
+	case duckdb.Union:
+		return formatDisplayCellBounded(v.Value, "", maxRunes)
+	case []byte:
+		if (base == "UUID" || base == "GUID") && len(v) == 16 {
+			s := formatUUID(v)
+			if utf8.RuneCountInString(s) <= maxRunes {
+				return s, false
+			}
+			pw := previewWriter{remaining: maxRunes}
+			pw.writeStringSingleLine(s)
+			return pw.b.String(), pw.truncated
+		}
+		if base == "GEOMETRY" || base == "WKB_BLOB" {
+			if wkt, ok := FormatGeometry(v); ok {
+				pw := previewWriter{remaining: maxRunes}
+				pw.writeStringSingleLine(wkt)
+				return pw.b.String(), pw.truncated
+			}
+		}
+		s := "(BLOB)" + FormatSize(int64(len(v)))
+		if utf8.RuneCountInString(s) <= maxRunes {
+			return s, false
+		}
+		pw := previewWriter{remaining: maxRunes}
+		pw.writeStringSingleLine(s)
+		return pw.b.String(), pw.truncated
+	default:
+		s := formatValueCore(val, dbType, true)
+		if len(s) <= maxRunes {
+			return s, false
+		}
+		pw := previewWriter{remaining: maxRunes}
+		pw.writeStringSingleLine(s)
+		return pw.b.String(), pw.truncated
+	}
+}
+
+type previewWriter struct {
+	b         strings.Builder
+	remaining int
+	truncated bool
+}
+
+func (pw *previewWriter) writeASCII(s string) bool {
+	if pw.remaining <= 0 {
+		pw.truncated = true
+		return false
+	}
+	if len(s) <= pw.remaining {
+		pw.b.WriteString(s)
+		pw.remaining -= len(s)
+		return true
+	}
+	pw.b.WriteString(s[:pw.remaining])
+	pw.remaining = 0
+	pw.truncated = true
+	return false
+}
+
+func (pw *previewWriter) writeByte(c byte) bool {
+	if pw.remaining <= 0 {
+		pw.truncated = true
+		return false
+	}
+	pw.b.WriteByte(c)
+	pw.remaining--
+	return true
+}
+
+func (pw *previewWriter) writeRune(r rune) bool {
+	if pw.remaining <= 0 {
+		pw.truncated = true
+		return false
+	}
+	pw.b.WriteRune(r)
+	pw.remaining--
+	return true
+}
+
+func (pw *previewWriter) writeStringSingleLine(s string) {
+	for i := 0; i < len(s); {
+		if pw.remaining <= 0 {
+			pw.truncated = true
+			return
+		}
+		if s[i] == '\r' {
+			if !pw.writeByte(' ') {
+				return
+			}
+			i++
+			if i < len(s) && s[i] == '\n' {
+				i++
+			}
+			continue
+		}
+		if s[i] == '\n' || s[i] == '\t' {
+			if !pw.writeByte(' ') {
+				return
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !pw.writeRune(r) {
+			return
+		}
+		i += size
+	}
+}
+
+func (pw *previewWriter) writeJSONString(s string) {
+	if !pw.writeByte('"') {
+		return
+	}
+	const hexDigits = "0123456789abcdef"
+	for i := 0; i < len(s); {
+		if pw.remaining <= 0 {
+			pw.truncated = true
+			return
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+		switch r {
+		case '"':
+			if !pw.writeASCII(`\"`) {
+				return
+			}
+		case '\\':
+			if !pw.writeASCII(`\\`) {
+				return
+			}
+		case '\b':
+			if !pw.writeASCII(`\b`) {
+				return
+			}
+		case '\f':
+			if !pw.writeASCII(`\f`) {
+				return
+			}
+		case '\n':
+			if !pw.writeASCII(`\n`) {
+				return
+			}
+		case '\r':
+			if !pw.writeASCII(`\r`) {
+				return
+			}
+		case '\t':
+			if !pw.writeASCII(`\t`) {
+				return
+			}
+		default:
+			if r < 0x20 {
+				var esc [6]byte
+				esc[0] = '\\'
+				esc[1] = 'u'
+				esc[2] = '0'
+				esc[3] = '0'
+				esc[4] = hexDigits[r>>4]
+				esc[5] = hexDigits[r&0x0f]
+				if !pw.writeASCII(string(esc[:])) {
+					return
+				}
+			} else if !pw.writeRune(r) {
+				return
+			}
+		}
+	}
+	pw.writeByte('"')
+}
+
+func (pw *previewWriter) writeJSONValue(val any, dbType string, depth int) {
+	if pw.remaining <= 0 {
+		pw.truncated = true
+		return
+	}
+	if depth > 32 {
+		pw.writeASCII(`"…"`)
+		return
+	}
+	if val == nil {
+		pw.writeASCII("null")
+		return
+	}
+	base := BaseType(dbType)
+	switch v := val.(type) {
+	case bool:
+		if v {
+			pw.writeASCII("true")
+		} else {
+			pw.writeASCII("false")
+		}
+	case int:
+		pw.writeASCII(strconv.FormatInt(int64(v), 10))
+	case int8:
+		pw.writeASCII(strconv.FormatInt(int64(v), 10))
+	case int16:
+		pw.writeASCII(strconv.FormatInt(int64(v), 10))
+	case int32:
+		pw.writeASCII(strconv.FormatInt(int64(v), 10))
+	case int64:
+		pw.writeASCII(strconv.FormatInt(v, 10))
+	case uint:
+		pw.writeASCII(strconv.FormatUint(uint64(v), 10))
+	case uint8:
+		pw.writeASCII(strconv.FormatUint(uint64(v), 10))
+	case uint16:
+		pw.writeASCII(strconv.FormatUint(uint64(v), 10))
+	case uint32:
+		pw.writeASCII(strconv.FormatUint(uint64(v), 10))
+	case uint64:
+		pw.writeASCII(strconv.FormatUint(v, 10))
+	case float32:
+		f := float64(v)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			pw.writeJSONString(formatFloat(f, 32))
+		} else {
+			pw.writeASCII(strconv.FormatFloat(f, 'g', -1, 32))
+		}
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			pw.writeJSONString(formatFloat(v, 64))
+		} else {
+			pw.writeASCII(strconv.FormatFloat(v, 'g', -1, 64))
+		}
+	case *big.Int:
+		if v == nil {
+			pw.writeASCII("null")
+			return
+		}
+		if v.IsInt64() {
+			i := v.Int64()
+			if i >= -(1<<53) && i <= (1<<53) {
+				pw.writeASCII(strconv.FormatInt(i, 10))
+				return
+			}
+		}
+		pw.writeJSONString(v.String())
+	case duckdb.Decimal:
+		pw.writeJSONString(formatDecimalExact(v))
+	case duckdb.Interval:
+		pw.writeJSONString(formatInterval(v))
+	case time.Time:
+		pw.writeJSONString(formatTime(v, dbType))
+	case []byte:
+		if (base == "UUID" || base == "GUID") && len(v) == 16 {
+			pw.writeJSONString(formatUUID(v))
+			return
+		}
+		if base == "GEOMETRY" || base == "WKB_BLOB" {
+			if wkt, ok := FormatGeometry(v); ok {
+				pw.writeJSONString(wkt)
+				return
+			}
+		}
+		if !pw.writeASCII(`"0x`) {
+			return
+		}
+		maxBytes := (pw.remaining + 1) / 2
+		if len(v) > maxBytes {
+			pw.writeASCII(hex.EncodeToString(v[:maxBytes]))
+			pw.truncated = true
+			return
+		}
+		pw.writeASCII(hex.EncodeToString(v))
+		pw.writeByte('"')
+	case string:
+		pw.writeJSONString(v)
+	case []any:
+		if !pw.writeByte('[') {
+			return
+		}
+		for i, item := range v {
+			if pw.remaining <= 0 {
+				pw.truncated = true
+				return
+			}
+			if i > 0 && !pw.writeByte(',') {
+				return
+			}
+			pw.writeJSONValue(item, "", depth+1)
+			if pw.truncated {
+				return
+			}
+		}
+		pw.writeByte(']')
+	case map[string]any:
+		if !pw.writeByte('{') {
+			return
+		}
+		if len(v) <= 256 {
+			keys := make([]string, 0, len(v))
+			for k := range v {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for i, k := range keys {
+				if pw.remaining <= 0 {
+					pw.truncated = true
+					return
+				}
+				if i > 0 && !pw.writeByte(',') {
+					return
+				}
+				pw.writeJSONString(k)
+				if pw.truncated || !pw.writeByte(':') {
+					return
+				}
+				pw.writeJSONValue(v[k], "", depth+1)
+				if pw.truncated {
+					return
+				}
+			}
+		} else {
+			first := true
+			for k, item := range v {
+				if pw.remaining <= 0 {
+					pw.truncated = true
+					return
+				}
+				if !first && !pw.writeByte(',') {
+					return
+				}
+				first = false
+				pw.writeJSONString(k)
+				if pw.truncated || !pw.writeByte(':') {
+					return
+				}
+				pw.writeJSONValue(item, "", depth+1)
+				if pw.truncated {
+					return
+				}
+			}
+		}
+		pw.writeByte('}')
+	case duckdb.OrderedMap:
+		pw.writeOrderedMap(&v, depth)
+	case *duckdb.OrderedMap:
+		if v == nil {
+			pw.writeASCII("null")
+			return
+		}
+		pw.writeOrderedMap(v, depth)
+	case duckdb.Union:
+		if !pw.writeASCII(`{"tag":`) {
+			return
+		}
+		pw.writeJSONString(v.Tag)
+		if pw.truncated || !pw.writeASCII(`,"value":`) {
+			return
+		}
+		pw.writeJSONValue(v.Value, "", depth+1)
+		if !pw.truncated {
+			pw.writeByte('}')
+		}
+	default:
+		pw.writeJSONString(fmt.Sprint(val))
+	}
+}
+
+func (pw *previewWriter) writeOrderedMap(m *duckdb.OrderedMap, depth int) {
+	if !pw.writeByte('{') {
+		return
+	}
+	keys := m.Keys()
+	vals := m.Values()
+	for i := range keys {
+		if pw.remaining <= 0 {
+			pw.truncated = true
+			return
+		}
+		if i > 0 && !pw.writeByte(',') {
+			return
+		}
+		keyStr, _ := formatDisplayCellBounded(keys[i], "", pw.remaining)
+		pw.writeJSONString(keyStr)
+		if pw.truncated || !pw.writeByte(':') {
+			return
+		}
+		var item any
+		if i < len(vals) {
+			item = vals[i]
+		}
+		pw.writeJSONValue(item, "", depth+1)
+		if pw.truncated {
+			return
+		}
+	}
+	pw.writeByte('}')
 }
 
 // FormatExportValue renders a value for clipboard copy, CSV, or TSV export.

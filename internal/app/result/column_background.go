@@ -1,7 +1,6 @@
 package result
 
 import (
-	"duckcat/internal/db"
 	"math"
 
 	"github.com/egoist/mygo/ui"
@@ -26,7 +25,7 @@ func (s *State) columnBackground(row, col int, dark bool) (ui.Color, bool) {
 	if value == nil {
 		return ui.Color{}, false
 	}
-	text := db.FormatDisplayCell(value, s.QueryResult.Fields[col].Type)
+	text := s.displayCellPreview(original, col, value, s.QueryResult.Fields[col].Type)
 	return s.badgeColor(col, text, dark).Alpha(0.14), true
 }
 

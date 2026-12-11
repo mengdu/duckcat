@@ -12,10 +12,15 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/duckdb/duckdb-go/v2"
 	"github.com/egoist/mygo/ui"
 )
 
-const resultFindAsyncThreshold = 25000
+const (
+	resultFindAsyncThreshold   = 25000
+	findPrefillMaxRunes        = 200
+	resultFindLargeStringBytes = 4096
+)
 
 type FindState struct {
 	Open           bool
@@ -296,8 +301,10 @@ func (a *Module) OpenFind(tab *Document, initialQuery string) {
 				if origCol < len(res.Data[row]) {
 					value = res.Data[row][origCol]
 				}
-				initialQuery = db.FormatDisplayCell(value, res.Fields[origCol].Type)
-				hasInitialQuery = true
+				if prefix, truncated := db.FormatDisplayCellPrefix(value, res.Fields[origCol].Type, findPrefillMaxRunes); !truncated {
+					initialQuery = prefix
+					hasInitialQuery = true
+				}
 			}
 		}
 	}
@@ -384,8 +391,7 @@ func (a *Module) syncResultFind(tab *Document) bool {
 		return true
 	}
 
-	totalCells := len(tab.Rows) * len(tab.visibleCols)
-	if totalCells <= resultFindAsyncThreshold || (a.MainWindow == nil && a.DispatchOverride == nil) {
+	if !resultFindShouldRunAsync(res.Fields, tab.visibleCols, res.Data, tab.Rows) || (a.MainWindow == nil && a.DispatchOverride == nil) {
 		snap := computeResultMatches(res.Fields, tab.visibleCols, res.Data, tab.Rows, matchFn, useScope, f.selectionScope)
 		f.applySnapshot(snap)
 		a.jumpToResultMatch(tab)
@@ -425,6 +431,43 @@ func (a *Module) syncResultFind(tab *Document) bool {
 		})
 	}()
 	return true
+}
+
+func resultFindShouldRunAsync(fields []db.Field, visibleCols []int, data [][]any, rows []int) bool {
+	if len(rows)*len(visibleCols) > resultFindAsyncThreshold {
+		return true
+	}
+	for _, origCol := range visibleCols {
+		if origCol < 0 || origCol >= len(fields) {
+			continue
+		}
+		cat := db.CategorizeType(fields[origCol].Type)
+		if cat == db.TypeComplex || cat == db.TypeJSON {
+			return true
+		}
+	}
+	sampleRows := min(len(rows), 20)
+	for r := range sampleRows {
+		origRow := rows[r]
+		if origRow < 0 || origRow >= len(data) {
+			continue
+		}
+		rowVals := data[origRow]
+		for _, origCol := range visibleCols {
+			if origCol < 0 || origCol >= len(rowVals) {
+				continue
+			}
+			switch v := rowVals[origCol].(type) {
+			case string:
+				if len(v) > resultFindLargeStringBytes {
+					return true
+				}
+			case []any, map[string]any, duckdb.OrderedMap, *duckdb.OrderedMap:
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *Module) stepResultFind(tab *Document, delta int) {

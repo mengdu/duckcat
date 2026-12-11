@@ -32,33 +32,23 @@ func valueForObjectViewer(val any, dbType string) any {
 		if v == nil {
 			return nil
 		}
-		return orderedMapForViewer(v)
+		return &lazyViewerOrderedMap{m: v}
 
 	case duckdb.OrderedMap:
-		return orderedMapForViewer(&v)
+		cp := v
+		return &lazyViewerOrderedMap{m: &cp}
 
 	case map[string]any:
-		keys := make([]string, 0, len(v))
-		for k := range v {
-			keys = append(keys, k)
+		if v == nil {
+			return nil
 		}
-		sort.Strings(keys)
-		entries := make([]objectviewer.Entry, len(keys))
-		for i, k := range keys {
-			entries[i] = objectviewer.Entry{
-				Key:   k,
-				Value: valueForObjectViewer(v[k], ""),
-			}
-		}
-		return objectviewer.OrderedObject{Entries: entries}
+		return &lazyViewerMap{m: v}
 
 	case []any:
-		elemType := sliceElementType(dbType)
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = valueForObjectViewer(item, elemType)
+		if v == nil {
+			return nil
 		}
-		return out
+		return lazyViewerArray{items: v, elemType: sliceElementType(dbType)}
 
 	case duckdb.Union:
 		return objectviewer.OrderedObject{
@@ -98,16 +88,99 @@ func valueForObjectViewer(val any, dbType string) any {
 	}
 }
 
-func orderedMapForViewer(m *duckdb.OrderedMap) objectviewer.OrderedObject {
-	keys, vals := m.Keys(), m.Values()
-	entries := make([]objectviewer.Entry, len(keys))
-	for i := range keys {
-		entries[i] = objectviewer.Entry{
-			Key:   db.FormatDisplayCell(keys[i], ""),
-			Value: valueForObjectViewer(vals[i], ""),
-		}
+type lazyViewerArray struct {
+	items    []any
+	elemType string
+}
+
+func (a lazyViewerArray) ArrayLen() int {
+	return len(a.items)
+}
+
+func (a lazyViewerArray) ArrayItem(index int) any {
+	return valueForObjectViewer(a.items[index], a.elemType)
+}
+
+func (a lazyViewerArray) MarshalJSON() ([]byte, error) {
+	out := make([]any, len(a.items))
+	for i, item := range a.items {
+		out[i] = db.NormalizeForJSON(item, a.elemType)
 	}
-	return objectviewer.OrderedObject{Entries: entries}
+	return objectviewer.MarshalValueJSON(out)
+}
+
+type lazyViewerMap struct {
+	m    map[string]any
+	keys []string
+}
+
+func (m *lazyViewerMap) ObjectLen() int {
+	if m == nil {
+		return 0
+	}
+	return len(m.m)
+}
+
+func (m *lazyViewerMap) ObjectEntry(index int) objectviewer.Entry {
+	if m.keys == nil {
+		keys := make([]string, 0, len(m.m))
+		for k := range m.m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		m.keys = keys
+	}
+	k := m.keys[index]
+	return objectviewer.Entry{
+		Key:   k,
+		Value: valueForObjectViewer(m.m[k], ""),
+	}
+}
+
+func (m *lazyViewerMap) MarshalJSON() ([]byte, error) {
+	if m == nil {
+		return []byte("null"), nil
+	}
+	return objectviewer.MarshalValueJSON(db.NormalizeForJSON(m.m, ""))
+}
+
+type lazyViewerOrderedMap struct {
+	m    *duckdb.OrderedMap
+	keys []any
+	vals []any
+}
+
+func (m *lazyViewerOrderedMap) ensureEntries() {
+	if m.keys == nil && m.m != nil {
+		m.keys, m.vals = m.m.Keys(), m.m.Values()
+	}
+}
+
+func (m *lazyViewerOrderedMap) ObjectLen() int {
+	if m == nil || m.m == nil {
+		return 0
+	}
+	m.ensureEntries()
+	return len(m.keys)
+}
+
+func (m *lazyViewerOrderedMap) ObjectEntry(index int) objectviewer.Entry {
+	m.ensureEntries()
+	var val any
+	if index < len(m.vals) {
+		val = m.vals[index]
+	}
+	return objectviewer.Entry{
+		Key:   db.FormatDisplayCell(m.keys[index], ""),
+		Value: valueForObjectViewer(val, ""),
+	}
+}
+
+func (m *lazyViewerOrderedMap) MarshalJSON() ([]byte, error) {
+	if m == nil || m.m == nil {
+		return []byte("null"), nil
+	}
+	return objectviewer.MarshalValueJSON(db.NormalizeForJSON(m.m, ""))
 }
 
 func sliceElementType(dbType string) string {

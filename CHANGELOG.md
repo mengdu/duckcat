@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- Dedicated run-selection icon and tooltip when SQL text is selected in the editor.
+
+### Changed
+
+- Improve result grid responsiveness for large text and nested values with bounded cell and tooltip previews and cached display values.
+- Load object viewer children and cell inspector JSON formatting on demand, and display long text values in a read-only editor.
+- Run result searches asynchronously for complex values and large strings, and avoid prefilling the search field with oversized cell values.
+- Refine object viewer indentation guides, leaf markers, compact icons, and load-more controls.
+
+### Fixed
+
+- Preserve the result grid scroll position when selecting rows and columns.
+- Truncate long column types in the status bar and cell inspector footer, and limit type tooltip previews to keep the layout compact.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
@@ -71,7 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions release builds for macOS and Linux on amd64 and arm64, and Windows on amd64.
 - Development scripts, theme and column renderer documentation, and macOS installation instructions.
 
-[Unreleased]: https://github.com/mengdu/duckcat/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mengdu/duckcat/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mengdu/duckcat/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mengdu/duckcat/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mengdu/duckcat/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mengdu/duckcat/releases/tag/v0.1.0
